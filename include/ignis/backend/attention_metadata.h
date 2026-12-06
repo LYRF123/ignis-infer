@@ -6,17 +6,17 @@
 
 namespace ignis {
 
-class LlamaFamily;
+class LlamaFamilyModel;
 class CpuRefBackend;
 
 namespace detail {
-// Sealed token minted only by LlamaFamily after batch-wide KV alias validation succeeds.
+// Sealed token minted only by LlamaFamilyModel after batch-wide KV alias validation succeeds.
 class PrevalidatedKvWrites {
  public:
   constexpr PrevalidatedKvWrites() noexcept = default;
 
  private:
-  friend class ::ignis::LlamaFamily;
+  friend class ::ignis::LlamaFamilyModel;
   friend class ::ignis::CpuRefBackend;
   static constexpr PrevalidatedKvWrites verified() noexcept {
     PrevalidatedKvWrites token;
