@@ -158,7 +158,7 @@ Status LlamaFamilyModel::forward_impl(const ForwardBatch& batch, PagedKvCache& k
   }
   meta.kv_slot_state = writes.state;
   IGNIS_RETURN_IF_ERROR(validate_kv_access(meta, cache.block_size, meta.kv_slot_state, true));
-  meta.prevalidated_kv_writes = detail::PrevalidatedKvWrites::verified();
+  meta.prevalidated_kv_writes.mark_verified(meta);
 
   auto& backend = *impl_->backend;
   const int32_t tokens = meta.num_tokens;

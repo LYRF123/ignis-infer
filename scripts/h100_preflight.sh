@@ -64,7 +64,7 @@ int main() {
 CPP
 if (( sanitizers_available )); then
   "$cxx" -std=c++20 -pthread -fsanitize=address,undefined "$tmp/probe.cpp" -o "$tmp/probe"
-  ASAN_OPTIONS=detect_leaks=0 "${runner[@]}" "$tmp/probe"
+  ASAN_OPTIONS=detect_leaks=0 ${runner[@]+"${runner[@]}"} "$tmp/probe"
   cat >"$tmp/leak.cpp" <<'CPP'
 #include <cstdlib>
 int main() {
@@ -75,7 +75,7 @@ int main() {
 }
 CPP
   "$cxx" -std=c++20 -fsanitize=address "$tmp/leak.cpp" -o "$tmp/leak"
-  leak_report=$(ASAN_OPTIONS=detect_leaks=1 "${runner[@]}" "$tmp/leak" 2>&1) || true
+  leak_report=$(ASAN_OPTIONS=detect_leaks=1 ${runner[@]+"${runner[@]}"} "$tmp/leak" 2>&1) || true
   case "$leak_report" in
     *'detected memory leaks'*) echo 'LeakSanitizer detected the intentional leak.' ;;
     *'fatal error'*) echo 'LeakSanitizer fatal error. Use the noleak preset only with approval.' ;;

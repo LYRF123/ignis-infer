@@ -81,8 +81,8 @@ Status CpuRefBackend::qk_norm_rope_kv_write(const TensorView& qkv, const TensorV
       return out_of_range("rope position or KV slot");
     }
   }
-  // Only LlamaFamily may mint prevalidated_kv_writes after batch-wide KV alias validation.
-  if (!meta.prevalidated_kv_writes.is_verified()) {
+  // Only LlamaFamilyModel may mint prevalidated_kv_writes for this exact AttentionMetadata.
+  if (!meta.prevalidated_kv_writes.is_verified_for(meta)) {
     IGNIS_RETURN_IF_ERROR(validate_raw_kv_writes(meta, k.dim(0), k.dim(1)));
   }
   const auto* input = qkv.data_as<float>();

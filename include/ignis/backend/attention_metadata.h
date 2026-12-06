@@ -8,23 +8,34 @@ namespace ignis {
 
 class LlamaFamilyModel;
 class CpuRefBackend;
+struct AttentionMetadata;
 
 namespace detail {
-// Sealed token minted only by LlamaFamilyModel after batch-wide KV alias validation succeeds.
+// Sealed, non-transferable token minted only by LlamaFamilyModel in-place for a
+// specific AttentionMetadata instance after batch-wide KV alias validation succeeds.
 class PrevalidatedKvWrites {
  public:
   constexpr PrevalidatedKvWrites() noexcept = default;
+  // Copying or moving never transfers validation to another AttentionMetadata instance.
+  constexpr PrevalidatedKvWrites(const PrevalidatedKvWrites&) noexcept : owner_(nullptr) {}
+  constexpr PrevalidatedKvWrites& operator=(const PrevalidatedKvWrites&) noexcept {
+    owner_ = nullptr;
+    return *this;
+  }
+  constexpr PrevalidatedKvWrites(PrevalidatedKvWrites&&) noexcept : owner_(nullptr) {}
+  constexpr PrevalidatedKvWrites& operator=(PrevalidatedKvWrites&&) noexcept {
+    owner_ = nullptr;
+    return *this;
+  }
 
  private:
   friend class ::ignis::LlamaFamilyModel;
   friend class ::ignis::CpuRefBackend;
-  static constexpr PrevalidatedKvWrites verified() noexcept {
-    PrevalidatedKvWrites token;
-    token.validated_ = true;
-    return token;
+  constexpr void mark_verified(const AttentionMetadata& meta) noexcept { owner_ = &meta; }
+  [[nodiscard]] constexpr bool is_verified_for(const AttentionMetadata& meta) const noexcept {
+    return owner_ != nullptr && owner_ == &meta;
   }
-  [[nodiscard]] constexpr bool is_verified() const noexcept { return validated_; }
-  bool validated_ = false;
+  const AttentionMetadata* owner_ = nullptr;
 };
 }  // namespace detail
 

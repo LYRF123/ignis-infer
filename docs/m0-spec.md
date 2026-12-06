@@ -1368,9 +1368,7 @@ numpy
   - 系统：`uname -r`、`/etc/centos-release`、`ldd --version`
   - 工具版本：`g++ --version`、`cmake --version`（要求 ≥3.25）、`ninja`、`ccache`、`nvcc --version`（要求 12.4）
   - `cat $(g++ -print-file-name=libstdc++.so)`，确认是链接脚本
-  - `g++ -print-file-name=libasan.so` 和 `libubsan.so` 要解析成绝对路径
-  - 编译一个使用 C++20 特性（`std::filesystem`、`std::span`、`std::bit_cast`、`std::thread`）且开启 `-fsanitize=address,undefined` 的小程序并运行
-  - LSan 检测：运行一个故意泄漏的程序，分辨输出是"detected memory leaks"还是"fatal error"
+  - 检测 `g++ -print-file-name=libasan.so` 和 `libubsan.so`：如果宿主机已安装 64 位运行时，则运行开启 `-fsanitize=address,undefined` 的 C++20 探针和 LSan 泄漏检测；若缺失（例如 CentOS 7 `devtoolset-11` 未装 64 位 sanitizer RPM），打印提示改用 `linux-cpu-debug-nosan`（ASan/UBSan/LSan 交由 Ubuntu CI 执行）并运行无插桩 C++20 `-pthread` 探针
   - `cat /proc/sys/vm/mmap_rnd_bits`：值为 32 时打印 `USE: setarch x86_64 -R`
   - 用 `env` 查看 FLAGS 相关变量
   - cgroup 限制：`/sys/fs/cgroup/memory.max` 或 `memory/memory.limit_in_bytes`，以及 `cpu.max`
