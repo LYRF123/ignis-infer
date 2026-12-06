@@ -1090,7 +1090,7 @@ class CausalLM {
   virtual ~CausalLM() = default;
   virtual const ModelConfig& config() const noexcept = 0;
   virtual const RuntimeLimits& limits() const noexcept = 0;
-  virtual size_t arena_bytes() const noexcept = 0;     // exact upper bound for any batch within limits
+  virtual size_t arena_bytes() const noexcept = 0;     // free bytes after mark, including alignment
   // logits_out F32 [L,V] contiguous (caller-owned). ZERO heap allocations on the success path.
   // All scratch from `arena`; arena restored to entry mark on return (ArenaScope).
   // T>max_num_tokens or B>max_num_seqs → kInvalidArgument; any seq_len>max_seq_len → kOutOfRange.
@@ -1219,7 +1219,7 @@ while i < n:
 
 **解码：**
 1. 把每个 id 换成字符串（vocab 中的字符串，或 added token 的原文）；如果 `skip_special_tokens` 就跳过 special token。
-2. **对全部字符串**（包括 added token 的原文，与 HF 一致）按码点做字节反映射；不在映射表里的码点保留其 UTF-8 字节。
+2. **对全部字符串**（包括 added token 的原文，与 HF `tokenizers` `ByteLevel` 解码器一致）按码点尝试字节反映射；只要该 token 中存在任意一个不在映射表里的码点，就回滚该 token 已追加的字节并原样输出该 token 的原始 UTF-8 字节。
 3. 最后用 Rust `from_utf8_lossy` 的规则（"maximal subpart" 替换为 U+FFFD）转成文本。例如 `F0 9F 98` 变成一个 U+FFFD，`E0 80` 变成两个 U+FFFD。
 
 ### 3.12 `synthetic.h`、`runtime/generator.h`、`cuda_probe.h`
@@ -1388,7 +1388,7 @@ numpy
 |---|---|---|---|
 | 0 | 在 Mac 上执行 `scripts/sync_h100.sh` | — | — |
 | 1 | `export PATH=/workdir1/root_conda/envs/ignis-cu124/bin:$PATH; bash scripts/h100_preflight.sh` | 可忽略 | — |
-| 2 | `cmake --preset linux-cpu-debug && cmake --build --preset linux-cpu-debug && $SETARCH ctest --preset linux-cpu-debug`（`SETARCH="setarch x86_64 -R"` 或留空；LSan 不可用时换用 `-noleak` 测试预设） | 48 路编译，内存峰值约 30 GB；测试几分钟 | Ctrl-C |
+| 2 | `cmake --preset linux-cpu-debug-nosan && cmake --build --preset linux-cpu-debug-nosan && ctest --preset linux-cpu-debug-nosan`（H100 CentOS 7 `devtoolset-11` 未装 64 位 `libasan` 时使用此预设；完整 ASan/UBSan 在 Ubuntu GitHub Actions CI `linux-cpu-debug` 中运行） | 48 路编译，内存峰值约 30 GB；测试几分钟 | Ctrl-C |
 | 3 | golden 生成：`dtype`、`tokenizer`×N、`tiny`、`model`（Qwen2.5-0.5B 在 CPU 上以 fp64 运行，16 线程） | 内存约 8 GB，几分钟，**不占用 GPU** | Ctrl-C |
 | 4 | `cmake --preset linux-cpu-release && cmake --build --preset linux-cpu-release && ctest --preset m0-acceptance` | Qwen2.5 的 golden 测试是单线程朴素 CPU 实现，每个测试用例约 1–3 分钟，ctest 会并行；每个进程约 3 GB（权重 mmap 共享页缓存） | Ctrl-C |
 | 5 | `cmake --preset cuda-sm90 && cmake --build --preset cuda-sm90 && ctest --preset cuda-sm90 -L cuda` | **GPU 占用 <1 秒、约 10 MB** | 自动结束 |

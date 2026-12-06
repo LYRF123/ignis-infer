@@ -1,6 +1,6 @@
-build/
+/build/
 out/
-.cache/
+/.cache/
 *.o
 *.a
 *.so
@@ -19,3 +19,4 @@ __pycache__/
 weights/
 models_cache/
 tests/fixtures/data/
+/compile_commands.json

@@ -1,0 +1,30 @@
+name: CPU CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check forbidden features and Python syntax
+        run: |
+          bash scripts/check_forbidden_features.sh
+          python3 -m py_compile python/ignis_tools/*.py
+      - name: Configure
+        run: cmake --preset linux-cpu-debug
+      - name: Build
+        run: cmake --build --preset linux-cpu-debug --parallel 2
+      - name: Set sanitizer-compatible ASLR entropy
+        run: |
+          if [ "$(sysctl -n vm.mmap_rnd_bits)" -gt 28 ]; then
+            sudo sysctl -w vm.mmap_rnd_bits=28
+          fi
+      - name: Run unit, lint, and smoke tests
+        run: ctest --preset linux-cpu-debug --parallel 2 -L '^(unit|lint|smoke)$'
