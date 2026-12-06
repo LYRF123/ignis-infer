@@ -168,7 +168,8 @@ TEST(LlamaFamily, RejectsAliasedWritesBeforeTouchingCache) {
   SingleBatch repeated_writes(ids, 0, repeated, 1, gather);
   EXPECT_EQ(model->forward(repeated_writes.view(), kv, arena, out).code(),
             StatusCode::kInvalidArgument);
-  SingleBatch repeated_context(std::span(ids).last(1), 1, repeated, 1, std::span(gather).first(1));
+  SingleBatch repeated_context{std::span<const int32_t>(ids).last(1), 1, repeated, 1,
+                               std::span<const int32_t>(gather).first(1)};
   EXPECT_EQ(model->forward(repeated_context.view(), kv, arena,
                           view(logits.data(), {1, vocab})).code(), StatusCode::kInvalidArgument);
   EXPECT_TRUE(std::all_of(logits.begin(), logits.end(), [](float x) { return x == -1.f; }));
