@@ -61,6 +61,8 @@ for case in cases:
     if case.find('skipped') is not None or status != 'run':
         raise SystemExit(f'Test did not run cleanly in {report}: {name} (status={status!r})')
     out = case.findtext('system-out') or ''
+    if 'The rest of the test output was removed' in out:
+        raise SystemExit(f'CTest truncated test output in {report}: {name}')
     if '[  SKIPPED ]' in out:
         raise SystemExit(f'GoogleTest skipped inside {report}: {name}')
     seen[name] = status
@@ -87,7 +89,8 @@ cmake --build --preset linux-cpu-release
 
 junit="$repo_root/build/linux-cpu-release/m1-acceptance.xml"
 rm -f -- "$junit"
-ctest --preset m1-acceptance --output-junit "$junit"
+ctest --preset m1-acceptance --test-output-size-passed 0 --test-output-size-failed 0 \
+  --output-junit "$junit"
 check_junit "$junit" \
   Qwen4Fp8Golden.BitExactWithPyTorch26 \
   Qwen4RealManifest.BindsCheckpointAndReconcilesEveryByteCategory \
@@ -100,7 +103,7 @@ if [[ -f $golden/tokenizer/llama-3.2-1b.jsonl ]]; then
   llama_junit="$repo_root/build/linux-cpu-release/m1-llama-tokenizer.xml"
   rm -f -- "$llama_junit"
   ctest --preset linux-cpu-release -R '^TokenizerGolden[.]OptionalLlama32$' \
-    --output-junit "$llama_junit"
+    --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$llama_junit"
   check_junit "$llama_junit" TokenizerGolden.OptionalLlama32
 else
   printf 'Optional Llama-3.2 tokenizer golden not provisioned at %s/tokenizer/llama-3.2-1b.jsonl.\n' \

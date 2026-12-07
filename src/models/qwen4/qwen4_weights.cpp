@@ -243,6 +243,30 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
         "checkpoint has too few tensors for the configured Qwen4 experts or PLE shards");
   }
 
+  const std::set<std::string_view> excluded(cfg.quant.modules_to_not_convert.begin(),
+                                            cfg.quant.modules_to_not_convert.end());
+  const std::set<std::string_view> converted(cfg.quant.modules_to_convert.begin(),
+                                             cfg.quant.modules_to_convert.end());
+  const auto check_fp8_placement = [&](std::string_view name, Cat category, DType expected_dtype,
+                                       DType observed_dtype,
+                                       std::string_view expected_desc) -> Status {
+    if (!name.ends_with(".weight")) return {};
+    const auto module = name.substr(0, name.size() - std::string_view(".weight").size());
+    constexpr auto ple_module = "ple.ple_embedding.ngram_embedding";
+    const bool fp8 = observed_dtype == DType::kF8E4M3;
+    const bool ple_shard = category == Cat::kPleTable;
+    const bool excluded_module =
+        has_module(excluded, module) || (ple_shard && has_module(excluded, ple_module));
+    const bool converted_module =
+        has_module(converted, module) || (ple_shard && has_module(converted, ple_module));
+    if ((excluded_module && observed_dtype != DType::kBF16) || (converted_module && !fp8) ||
+        (fp8 != (expected_dtype == DType::kF8E4M3))) {
+      return data_loss(str_cat(name, ": FP8 placement conflict, expected ", expected_desc,
+                               ", got ", dtype_name(observed_dtype)));
+    }
+    return {};
+  };
+
   // Preflight stored PLE buffer and shard dimensions before recomputing PLE tables or searching
   // primes, so a mismatched config fails immediately without large allocations or work.
   const auto preflight_i64_1d = [&](const std::string& name, int64_t expected_len) -> Status {
@@ -267,6 +291,8 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
     if (!shard0.ok()) {
       return invalid_argument(str_cat(shard0_name, ": missing, expected F8_E4M3"));
     }
+    IGNIS_RETURN_IF_ERROR(check_fp8_placement(shard0_name, Cat::kPleTable, DType::kF8E4M3,
+                                              shard0->dtype(), "F8_E4M3"));
     if (shard0->rank() != 2 || shard0->dim(0) <= 0 || shard0->dim(1) != t.ple_head_dim()) {
       return invalid_argument(str_cat(shard0_name, ": incompatible PLE shard shape ",
                                       dtype_name(shard0->dtype()), " ",
@@ -280,10 +306,6 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
       return invalid_argument(str_cat(shard0_name, ": configured PLE base exceeds shard rows"));
     }
   }
-  const std::set<std::string_view> excluded(cfg.quant.modules_to_not_convert.begin(),
-                                            cfg.quant.modules_to_not_convert.end());
-  const std::set<std::string_view> converted(cfg.quant.modules_to_convert.begin(),
-                                             cfg.quant.modules_to_convert.end());
   const auto bind_tensor = [&](const Qwen4TensorSpec& spec, TensorView& view) -> Status {
     const auto expected = str_cat(dtype_name(spec.dtype), " ", spec.shape.to_string());
     auto tensor = weights.store->get(spec.name);
@@ -293,21 +315,8 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
                                                        : invalid_argument(message);
     }
     const std::string_view name = spec.name;
-    if (name.ends_with(".weight")) {
-      const auto module = name.substr(0, name.size() - std::string_view(".weight").size());
-      constexpr auto ple_module = "ple.ple_embedding.ngram_embedding";
-      const bool fp8 = tensor->dtype() == DType::kF8E4M3;
-      const bool ple_shard = spec.category == Cat::kPleTable;
-      const bool excluded_module =
-          has_module(excluded, module) || (ple_shard && has_module(excluded, ple_module));
-      const bool converted_module =
-          has_module(converted, module) || (ple_shard && has_module(converted, ple_module));
-      if ((excluded_module && tensor->dtype() != DType::kBF16) || (converted_module && !fp8) ||
-          (fp8 != (spec.dtype == DType::kF8E4M3))) {
-        return data_loss(str_cat(name, ": FP8 placement conflict, expected ", expected, ", got ",
-                                 dtype_name(tensor->dtype())));
-      }
-    }
+    IGNIS_RETURN_IF_ERROR(
+        check_fp8_placement(name, spec.category, spec.dtype, tensor->dtype(), expected));
     if (tensor->dtype() != spec.dtype || tensor->shape() != spec.shape) {
       return invalid_argument(str_cat(name, ": expected ", expected, ", got ",
                                       dtype_name(tensor->dtype()), " ",

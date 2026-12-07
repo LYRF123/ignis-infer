@@ -44,8 +44,9 @@ TEST(WeightStore, IndexMappingAndErrors) {
   ASSERT_TRUE(duplicate.write(dir.path() / "duplicate.safetensors").ok());
   check(R"({"weight_map":{"left":"left.safetensors","right":"duplicate.safetensors"}})", StatusCode::kDataLoss);
 
-  // Duplicate JSON keys inside weight_map must fail instead of silently collapsing.
-  check(R"({"weight_map":{"left":"left.safetensors","left":"right.safetensors"}})", StatusCode::kDataLoss);
+  // Duplicate JSON keys inside weight_map must fail even when the surviving mapping is valid.
+  check(R"({"weight_map":{"left":"left.safetensors","left":"left.safetensors"}})", StatusCode::kDataLoss);
+  check(R"({"weight_map":{"left":"right.safetensors","left":"left.safetensors"}})", StatusCode::kDataLoss);
 
   // Tensors present in an opened shard but omitted from weight_map must fail (including filtered).
   SafetensorsWriter extra;

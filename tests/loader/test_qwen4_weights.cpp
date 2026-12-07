@@ -165,6 +165,27 @@ TEST(Qwen4Weights, PreflightsPleDimensionsBeforeRecomputingTables) {
   const auto base_res = Qwen4Weights::bind(bad_base, *store);
   ASSERT_EQ(base_res.status().code(), StatusCode::kInvalidArgument) << base_res.status();
   EXPECT_NE(base_res.status().message().find("shard_0.weight"), std::string::npos);
+
+  // Changing shard_0.weight to BF16 [1024, 8] (same byte size, wrong dtype + shape) must preserve
+  // FP8 placement conflict precedence (kDataLoss) over shape mismatch (kInvalidArgument).
+  ScopedTempDir changed;
+  const auto shard0_name = str_cat(kPle, "ngram_embedding.shard_0.weight");
+  SafetensorsWriter writer;
+  for (const auto& name : (*store)->names()) {
+    const auto tensor = (*store)->get(name).value();
+    const auto bytes = std::span(static_cast<const std::byte*>(tensor.data()), tensor.nbytes());
+    if (name == shard0_name) {
+      ASSERT_TRUE(writer.add(name, DType::kBF16, {1024, 8}, bytes).ok());
+    } else {
+      ASSERT_TRUE(writer.add(name, tensor.dtype(), tensor.shape(), bytes).ok());
+    }
+  }
+  ASSERT_TRUE(writer.write(changed.path() / "model.safetensors").ok());
+  const auto bad_store = WeightStore::open_dir(changed.path(), kQwen4WeightFilter);
+  ASSERT_TRUE(bad_store.ok()) << bad_store.status();
+  const auto placement_res = Qwen4Weights::bind(*base_cfg, *bad_store);
+  ASSERT_EQ(placement_res.status().code(), StatusCode::kDataLoss) << placement_res.status();
+  EXPECT_NE(placement_res.status().message().find(shard0_name), std::string::npos);
 }
 
 }  // namespace
