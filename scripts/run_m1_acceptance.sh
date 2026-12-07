@@ -61,7 +61,10 @@ for case in cases:
     if case.find('skipped') is not None or status != 'run':
         raise SystemExit(f'Test did not run cleanly in {report}: {name} (status={status!r})')
     out = case.findtext('system-out') or ''
-    if 'The rest of the test output was removed' in out:
+    if any(marker in out for marker in (
+        'The rest of the test output was removed',
+        'This part of the test output was removed',
+    )):
         raise SystemExit(f'CTest truncated test output in {report}: {name}')
     if '[  SKIPPED ]' in out:
         raise SystemExit(f'GoogleTest skipped inside {report}: {name}')
