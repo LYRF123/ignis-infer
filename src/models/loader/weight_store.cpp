@@ -29,9 +29,23 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_dir(
   IGNIS_ASSIGN_OR_RETURN(auto source, detail::read_text(index_path));
   using nlohmann::json;
   try {
-    const auto index = json::parse(source, nullptr, false);
+    bool duplicate = false;
+    std::vector<std::set<std::string, std::less<>>> object_keys;
+    const auto on_parse = [&](int, json::parse_event_t event, json& value) {
+      if (event == json::parse_event_t::object_start) object_keys.emplace_back();
+      if (event == json::parse_event_t::object_end && !object_keys.empty()) object_keys.pop_back();
+      if (event == json::parse_event_t::key && !object_keys.empty() &&
+          !object_keys.back().emplace(value.get_ref<const std::string&>()).second) {
+        duplicate = true;
+      }
+      return true;
+    };
+    const auto index = json::parse(source, on_parse, false);
     if (!index.is_object() || !index.contains("weight_map") || !index["weight_map"].is_object()) {
       return data_loss(str_cat(index_path.string(), ": invalid weight_map"));
+    }
+    if (duplicate) {
+      return data_loss(str_cat(index_path.string(), ": duplicate JSON key in index"));
     }
     std::set<std::filesystem::path> unique_paths;
     std::map<std::string, std::filesystem::path> entries;
@@ -105,6 +119,12 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_impl(
       const auto it = actual.find(name);
       if (it == actual.end() || it->second != path) {
         return data_loss(str_cat(path.string(), ": index tensor missing from shard: ", name));
+      }
+    }
+    for (const auto& [name, path] : actual) {
+      const auto it = index->find(name);
+      if (it == index->end() || it->second != path) {
+        return data_loss(str_cat(path.string(), ": shard tensor missing from index: ", name));
       }
     }
   }

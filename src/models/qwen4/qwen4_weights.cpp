@@ -242,6 +242,44 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
     return invalid_argument(
         "checkpoint has too few tensors for the configured Qwen4 experts or PLE shards");
   }
+
+  // Preflight stored PLE buffer and shard dimensions before recomputing PLE tables or searching
+  // primes, so a mismatched config fails immediately without large allocations or work.
+  const auto preflight_i64_1d = [&](const std::string& name, int64_t expected_len) -> Status {
+    const auto expected = str_cat("I64 [", expected_len, "]");
+    auto tensor = weights.store->get(name);
+    if (!tensor.ok()) return invalid_argument(str_cat(name, ": missing, expected ", expected));
+    if (tensor->dtype() != DType::kI64 || tensor->rank() != 1 || tensor->dim(0) != expected_len) {
+      return invalid_argument(str_cat(name, ": expected ", expected, ", got ",
+                                      dtype_name(tensor->dtype()), " ",
+                                      tensor->shape().to_string()));
+    }
+    return {};
+  };
+  for (int32_t i = 0; i < t.num_hidden_layers; ++i) {
+    if (!t.ple_index_for_layer(i)) continue;
+    const auto embedding = str_cat(kTextPrefix, "layers.", i, ".ple.ple_embedding.");
+    IGNIS_RETURN_IF_ERROR(preflight_i64_1d(embedding + "layer_multipliers", t.ngram_size));
+    IGNIS_RETURN_IF_ERROR(preflight_i64_1d(embedding + "ngram_heads_vocab_sizes", t.ngram_heads()));
+    IGNIS_RETURN_IF_ERROR(preflight_i64_1d(embedding + "ngram_heads_offsets", t.ngram_heads()));
+    const auto shard0_name = embedding + "ngram_embedding.shard_0.weight";
+    auto shard0 = weights.store->get(shard0_name);
+    if (!shard0.ok()) {
+      return invalid_argument(str_cat(shard0_name, ": missing, expected F8_E4M3"));
+    }
+    if (shard0->rank() != 2 || shard0->dim(0) <= 0 || shard0->dim(1) != t.ple_head_dim()) {
+      return invalid_argument(str_cat(shard0_name, ": incompatible PLE shard shape ",
+                                      dtype_name(shard0->dtype()), " ",
+                                      shard0->shape().to_string()));
+    }
+    uint64_t total_rows = 0;
+    if (__builtin_mul_overflow(static_cast<uint64_t>(shard0->dim(0)),
+                               static_cast<uint64_t>(t.split_ngram_parts), &total_rows) ||
+        static_cast<uint64_t>(t.ngram_vocab_size_base) >
+            total_rows / static_cast<uint64_t>(t.ngram_heads())) {
+      return invalid_argument(str_cat(shard0_name, ": configured PLE base exceeds shard rows"));
+    }
+  }
   const std::set<std::string_view> excluded(cfg.quant.modules_to_not_convert.begin(),
                                             cfg.quant.modules_to_not_convert.end());
   const std::set<std::string_view> converted(cfg.quant.modules_to_convert.begin(),

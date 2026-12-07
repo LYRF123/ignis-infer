@@ -16,8 +16,15 @@ Tokenizer& Tokenizer::operator=(Tokenizer&&) noexcept = default;
 Tokenizer::~Tokenizer() = default;
 
 Result<Tokenizer> Tokenizer::from_model_dir(const std::filesystem::path& model_dir) {
-  auto root = from_file(model_dir / "tokenizer.json");
-  if (root.ok() || root.status().code() != StatusCode::kNotFound) return root;
+  const auto root_path = model_dir / "tokenizer.json";
+  std::error_code ec;
+  const auto status = std::filesystem::symlink_status(root_path, ec);
+  if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
+    return io_error(str_cat(root_path.string(), ": ", ec.message()));
+  }
+  if (status.type() != std::filesystem::file_type::not_found) {
+    return from_file(root_path);
+  }
   return from_file(model_dir / "tokenizer-compat" / "tokenizer.json");
 }
 

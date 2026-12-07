@@ -41,6 +41,25 @@ TEST(Qwen4PleTables, TinyConstantsAndShardDivisibility) {
   EXPECT_EQ(detail::compute_ple_tables(cfg->text, 1).status().code(), StatusCode::kOutOfRange);
   cfg->text.split_ngram_parts = 3;
   EXPECT_EQ(detail::compute_ple_tables(cfg->text, 0).status().code(), StatusCode::kInvalidArgument);
+
+  auto huge_dims = cfg->text;
+  huge_dims.split_ngram_parts = 4;
+  huge_dims.ngram_size = 2000;
+  huge_dims.heads_per_ngram = 1;
+  huge_dims.ple_embed_dim = huge_dims.ngram_heads();
+  const auto dims_res = detail::compute_ple_tables(huge_dims, 0);
+  ASSERT_EQ(dims_res.status().code(), StatusCode::kInvalidArgument) << dims_res.status();
+  EXPECT_NE(dims_res.status().message().find("limit"), std::string::npos) << dims_res.status();
+
+  auto huge_base = cfg->text;
+  huge_base.split_ngram_parts = 4;
+  huge_base.ngram_size = 3;
+  huge_base.heads_per_ngram = 500;
+  huge_base.ple_embed_dim = huge_base.ngram_heads();
+  huge_base.ngram_vocab_size_base = 2'000'000'000;
+  const auto base_res = detail::compute_ple_tables(huge_base, 0);
+  ASSERT_EQ(base_res.status().code(), StatusCode::kInvalidArgument) << base_res.status();
+  EXPECT_NE(base_res.status().message().find("budget"), std::string::npos) << base_res.status();
 }
 
 }  // namespace

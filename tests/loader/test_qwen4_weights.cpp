@@ -142,5 +142,30 @@ TEST(Qwen4Weights, RejectsFp8InAnExcludedModule) {
   EXPECT_NE(result.status().message().find(kExpert), std::string::npos);
 }
 
+TEST(Qwen4Weights, PreflightsPleDimensionsBeforeRecomputingTables) {
+  ScopedTempDir dir;
+  ASSERT_TRUE(write_tiny_qwen4_model(dir.path()).ok());
+  const auto base_cfg = Qwen4Config::from_file(dir.path() / "config.json");
+  ASSERT_TRUE(base_cfg.ok()) << base_cfg.status();
+  const auto store = WeightStore::open_dir(dir.path(), kQwen4WeightFilter);
+  ASSERT_TRUE(store.ok()) << store.status();
+
+  // Huge ngram_size disagrees with the tiny checkpoint's stored layer_multipliers shape.
+  auto bad_ngram = *base_cfg;
+  bad_ngram.text.ngram_size = 1'000'000;
+  bad_ngram.text.heads_per_ngram = 1;
+  bad_ngram.text.ple_embed_dim = bad_ngram.text.ngram_heads();
+  const auto ngram_res = Qwen4Weights::bind(bad_ngram, *store);
+  ASSERT_EQ(ngram_res.status().code(), StatusCode::kInvalidArgument) << ngram_res.status();
+  EXPECT_NE(ngram_res.status().message().find("layer_multipliers"), std::string::npos);
+
+  // Huge prime base agrees on buffer shapes [3]/[4] but exceeds the checkpoint's shard row count.
+  auto bad_base = *base_cfg;
+  bad_base.text.ngram_vocab_size_base = 2'000'000'000;
+  const auto base_res = Qwen4Weights::bind(bad_base, *store);
+  ASSERT_EQ(base_res.status().code(), StatusCode::kInvalidArgument) << base_res.status();
+  EXPECT_NE(base_res.status().message().find("shard_0.weight"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace ignis::test

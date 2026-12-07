@@ -54,6 +54,20 @@ TEST(PretokenizerQwen4, LoadsCompatibilityTokenizerWhenRootIsMissing) {
       str_cat(detail::kQwen4Pattern, " ");
   std::ofstream(root) << source.dump();
   EXPECT_EQ(Tokenizer::from_model_dir(dir.path()).status().code(), StatusCode::kUnimplemented);
+
+  // Malformed root JSON must fail instead of falling back to tokenizer-compat.
+  std::ofstream(root) << "{not valid json";
+  EXPECT_EQ(Tokenizer::from_model_dir(dir.path()).status().code(), StatusCode::kDataLoss);
+
+  // A dangling root symlink is a present directory entry and must not trigger fallback.
+  std::filesystem::remove(root);
+  std::filesystem::create_symlink("missing-target.json", root);
+  EXPECT_EQ(Tokenizer::from_model_dir(dir.path()).status().code(), StatusCode::kNotFound);
+
+  // An unreadable root entry (e.g. a directory, which fails even as root) must not fall back.
+  std::filesystem::remove(root);
+  std::filesystem::create_directory(root);
+  EXPECT_EQ(Tokenizer::from_model_dir(dir.path()).status().code(), StatusCode::kIoError);
 }
 
 }  // namespace

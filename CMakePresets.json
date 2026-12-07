@@ -113,8 +113,8 @@
     },
     {
       "name": "m1-acceptance", "inherits": "linux-cpu-release",
-      "filter": { "include": { "name": "^((Checkpoint/)?Qwen4|DTypeF8|BlockFp8|PretokenizerQwen4|smoke[.]cli_inspect_qwen4)" } },
-      "environment": { "IGNIS_REQUIRE_QWEN4": "1" }
+      "filter": { "include": { "name": "^((Checkpoint/)?Qwen4|DTypeF8|BlockFp8|Pretokenizer|Tokenizer[.]|TokenizerGolden[.]Qwen|smoke[.]cli_inspect_qwen4)" } },
+      "environment": { "IGNIS_REQUIRE_QWEN4": "1", "IGNIS_REQUIRE_GOLDEN": "1" }
     },
     {
       "name": "cuda-sm90", "configurePreset": "cuda-sm90",

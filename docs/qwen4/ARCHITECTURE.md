@@ -14,7 +14,7 @@ layout of those views for M2.
   [finegrained_fp8.py][fp8], and [conversion_mapping.py][conversion].
 - SGLang **436aaf0**. [qwen4_exp.py L2721–2776][sglang-load] extracts numeric shard indices and
   places them by their row offsets. [qwen4_exp.py L786][sglang-scale] applies the embedding scale.
-  Transformers [conversion_mapping.py L2580][hf-concat] concatenates shards along the row dimension.
+  Transformers [conversion_mapping.py L2584][hf-concat] concatenates shards along the row dimension.
 
 ## Configuration
 
@@ -57,7 +57,7 @@ module names end in `.weight` in the index except for the explicitly named buffe
 
 The text manifest has 62,463 tensors. The pinned text shards require zero alignment copies. The loader skips 333 `model.visual.*` tensors and
 1,565 `mtp.*` tensors, including MTP's 256 routed experts. Transformers ignores unexpected
-keys beginning with `mtp.`. [Checkpoint index][index], [modeling L1002][mtp]
+keys beginning with `mtp.`. [Checkpoint index][index], [modeling L1001][mtp]
 
 | Text byte category | Bytes |
 | --- | ---: |
@@ -121,8 +121,8 @@ path dynamically quantizes activations in 128-wide groups. The CPU reference can
 use the exact dequantized weight. [Modeling L707–747][moe], [finegrained_fp8 L286–302][fp8-moe]
 
 **PLE.** For the current token and up to two predecessors, pad at the left edge with
-the text config EOS (248044). Encountering EOS also masks all earlier tokens in the window
-to EOS. XOR the products `token_i · multiplier_i` for each order (2 or 3),
+the text config EOS (248044). A previously seen EOS token masks itself and all earlier
+tokens in the window to EOS, while a current-position EOS token still retains its predecessors. XOR the products `token_i · multiplier_i` for each order (2 or 3),
 compute the remainder modulo each head's prime, and add its prefix-sum offset.
 Concatenate the 16 gathered BF16-rounded rows `bf16(fp8(row) · weight_scale)`.
 Project the 2048-vector into key and value. Normalize keys and residual queries
@@ -166,7 +166,7 @@ Generation EOS IDs are [248046, 248044]. PLE uses the text config's 248044.
 [configuration]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/configuration_qwen4_moe.py
 [fp8]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/integrations/finegrained_fp8.py
 [conversion]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/conversion_mapping.py
-[hf-concat]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/conversion_mapping.py#L2580
+[hf-concat]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/conversion_mapping.py#L2584
 [sglang-load]: https://github.com/sgl-project/sglang/blob/436aaf0/python/sglang/srt/models/qwen4_exp.py#L2721-L2776
 [sglang-scale]: https://github.com/sgl-project/sglang/blob/436aaf0/python/sglang/srt/models/qwen4_exp.py#L786
 [cfg-layer]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/configuration_qwen4_moe.py#L191-L201
@@ -183,6 +183,6 @@ Generation EOS IDs are [248046, 248044]. PLE uses the text config's 248044.
 [moe]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L707-L747
 [ple-constants]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L751-L834
 [ple]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L796-L991
-[mtp]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1002
+[mtp]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py#L1001
 [fp8-moe]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/integrations/finegrained_fp8.py#L286-L302
 [fp8-embedding]: https://github.com/huggingface/transformers/blob/cff9901bbfb5/src/transformers/integrations/finegrained_fp8.py#L449-L470
