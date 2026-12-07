@@ -1,0 +1,5 @@
+# Golden generation only (H100 host). torch comes from the existing py310 env (2.6.0+cu124); do NOT reinstall.
+transformers>=4.51,<5
+tokenizers>=0.21,<1
+safetensors>=0.4.3
+numpy

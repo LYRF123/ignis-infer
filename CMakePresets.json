@@ -1,0 +1,122 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "IGNIS_DEPS_CACHE": "/workdir/ignis-deps",
+        "IGNIS_WERROR": "ON"
+      }
+    },
+    {
+      "name": "h100-base",
+      "hidden": true,
+      "inherits": "linux-base",
+      "environment": {
+        "CFLAGS": "", "CXXFLAGS": "", "CPPFLAGS": "", "LDFLAGS": "", "CUDAFLAGS": "",
+        "CC": "/opt/rh/devtoolset-11/root/usr/bin/gcc",
+        "CXX": "/opt/rh/devtoolset-11/root/usr/bin/g++"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "/opt/rh/devtoolset-11/root/usr/bin/gcc",
+        "CMAKE_CXX_COMPILER": "/opt/rh/devtoolset-11/root/usr/bin/g++",
+        "CMAKE_MAKE_PROGRAM": "/workdir1/root_conda/envs/ignis-cu124/bin/ninja",
+        "CMAKE_C_COMPILER_LAUNCHER": "/workdir1/root_conda/envs/ignis-cu124/bin/ccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "/workdir1/root_conda/envs/ignis-cu124/bin/ccache"
+      }
+    },
+    {
+      "name": "linux-cpu-debug", "inherits": "linux-base",
+      "displayName": "CPU Debug + ASan/UBSan",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "IGNIS_ENABLE_SANITIZERS": "ON",
+                          "IGNIS_ENABLE_ASAN": "ON", "IGNIS_ENABLE_UBSAN": "ON",
+                          "IGNIS_ENABLE_CUDA": "OFF" }
+    },
+    {
+      "name": "linux-cpu-debug-nosan", "inherits": "h100-base",
+      "displayName": "CPU Debug without sanitizers (H100 GCC 11.2.1)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "IGNIS_ENABLE_SANITIZERS": "OFF",
+                          "IGNIS_ENABLE_ASAN": "OFF", "IGNIS_ENABLE_UBSAN": "OFF",
+                          "IGNIS_ENABLE_CUDA": "OFF" }
+    },
+    {
+      "name": "linux-cpu-release", "inherits": "h100-base",
+      "displayName": "CPU RelWithDebInfo (GCC 11.2.1)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "IGNIS_ENABLE_ASAN": "OFF",
+                          "IGNIS_ENABLE_UBSAN": "OFF", "IGNIS_ENABLE_CUDA": "OFF" }
+    },
+    {
+      "name": "cuda-sm90", "inherits": "linux-cpu-release",
+      "displayName": "CUDA 12.4 SM90 (H100)",
+      "cacheVariables": {
+        "IGNIS_ENABLE_CUDA": "ON",
+        "CMAKE_CUDA_COMPILER": "/workdir1/root_conda/envs/ignis-cu124/bin/nvcc",
+        "CMAKE_CUDA_HOST_COMPILER": "/opt/rh/devtoolset-11/root/usr/bin/g++",
+        "CMAKE_CUDA_COMPILER_LAUNCHER": "/workdir1/root_conda/envs/ignis-cu124/bin/ccache",
+        "CMAKE_CUDA_ARCHITECTURES": "90",
+        "CUDAToolkit_ROOT": "/workdir1/root_conda/envs/ignis-cu124"
+      }
+    },
+    {
+      "name": "cuda-portable", "inherits": "cuda-sm90",
+      "displayName": "CUDA 12.4 SM80/89/90 (A100/L40S/H100)",
+      "cacheVariables": { "CMAKE_CUDA_ARCHITECTURES": "80;89;90" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-cpu-debug",   "configurePreset": "linux-cpu-debug",   "jobs": 48 },
+    { "name": "linux-cpu-debug-nosan", "configurePreset": "linux-cpu-debug-nosan", "jobs": 48 },
+    { "name": "linux-cpu-release", "configurePreset": "linux-cpu-release", "jobs": 48 },
+    { "name": "cuda-sm90",         "configurePreset": "cuda-sm90",         "jobs": 48 },
+    { "name": "cuda-portable",     "configurePreset": "cuda-portable",     "jobs": 48 }
+  ],
+  "testPresets": [
+    {
+      "name": "linux-cpu-debug", "configurePreset": "linux-cpu-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 32, "noTestsAction": "error", "timeout": 900 },
+      "filter": { "exclude": { "label": "slow|cuda" } },
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:strict_string_checks=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
+        "IGNIS_LOG_LEVEL": "warn"
+      }
+    },
+    {
+      "name": "linux-cpu-debug-noleak", "inherits": "linux-cpu-debug",
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:strict_string_checks=1"
+      }
+    },
+    {
+      "name": "linux-cpu-debug-nosan", "configurePreset": "linux-cpu-debug-nosan",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 32, "noTestsAction": "error", "timeout": 900 },
+      "filter": { "exclude": { "label": "slow|cuda" } },
+      "environment": { "IGNIS_LOG_LEVEL": "warn" }
+    },
+    {
+      "name": "linux-cpu-release", "configurePreset": "linux-cpu-release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 32, "noTestsAction": "error", "timeout": 1800 },
+      "filter": { "exclude": { "label": "cuda" } },
+      "environment": { "IGNIS_LOG_LEVEL": "warn" }
+    },
+    {
+      "name": "m0-acceptance", "inherits": "linux-cpu-release",
+      "environment": { "IGNIS_REQUIRE_GOLDEN": "1" }
+    },
+    {
+      "name": "cuda-sm90", "configurePreset": "cuda-sm90",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 16, "noTestsAction": "error", "timeout": 1800 },
+      "filter": { "exclude": { "label": "slow" } },
+      "environment": { "IGNIS_LOG_LEVEL": "warn" }
+    }
+  ]
+}

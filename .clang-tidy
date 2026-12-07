@@ -1,0 +1,14 @@
+---
+Checks: >-
+  -*,
+  clang-analyzer-*,
+  bugprone-dangling-handle,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-semicolon,
+  bugprone-use-after-move,
+  performance-for-range-copy,
+  performance-move-const-arg,
+  performance-unnecessary-copy-initialization
+HeaderFilterRegex: '(^|/)(include/ignis|src)/'
+FormatStyle: file
+...
