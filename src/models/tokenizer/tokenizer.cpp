@@ -15,6 +15,12 @@ Tokenizer::Tokenizer(Tokenizer&&) noexcept = default;
 Tokenizer& Tokenizer::operator=(Tokenizer&&) noexcept = default;
 Tokenizer::~Tokenizer() = default;
 
+Result<Tokenizer> Tokenizer::from_model_dir(const std::filesystem::path& model_dir) {
+  auto root = from_file(model_dir / "tokenizer.json");
+  if (root.ok() || root.status().code() != StatusCode::kNotFound) return root;
+  return from_file(model_dir / "tokenizer-compat" / "tokenizer.json");
+}
+
 Result<Tokenizer> Tokenizer::from_file(const std::filesystem::path& tokenizer_json) {
   IGNIS_ASSIGN_OR_RETURN(auto source, detail::read_text(tokenizer_json));
   auto result = from_json_string(source);
@@ -37,7 +43,7 @@ Result<std::vector<int32_t>> Tokenizer::encode(std::string_view text, bool add_s
       IGNIS_ASSIGN_OR_RETURN(normalized, normalize_nfc(segment));
       segment = normalized;
     }
-    for (const auto piece : pretokenize(segment, data.max_digits)) data.bpe.encode(piece, ids);
+    for (const auto piece : pretokenize(segment, data.pretokenizer)) data.bpe.encode(piece, ids);
     return {};
   };
   size_t start = 0;

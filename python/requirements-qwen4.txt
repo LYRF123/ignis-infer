@@ -1,0 +1,5 @@
+# M1 H100 reference environment. Reuse PyTorch 2.6.0+cu124 from the existing environment.
+transformers @ git+https://github.com/huggingface/transformers.git@cff9901bbfb566efe5ff4aee9953f4ae8ce5e8a9
+tiktoken
+tokenizers
+safetensors

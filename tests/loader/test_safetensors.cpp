@@ -10,7 +10,7 @@ TEST(Safetensors, WriterReaderRoundTripAllDtypes) {
   SafetensorsWriter writer;
   constexpr std::array<std::byte, 16> bytes{};
   for (const auto dtype : {DType::kF32, DType::kF16, DType::kBF16, DType::kF64, DType::kI8,
-                           DType::kU8, DType::kI16, DType::kI32, DType::kI64, DType::kBool}) {
+                           DType::kU8, DType::kI16, DType::kI32, DType::kI64, DType::kBool, DType::kF8E4M3}) {
     ASSERT_TRUE(writer.add(std::string(dtype_name(dtype)), dtype, {2},
                            std::span(bytes).first(2 * dtype_size(dtype))).ok());
   }
@@ -26,7 +26,7 @@ TEST(Safetensors, WriterReaderRoundTripAllDtypes) {
   auto& opened = *result;
   EXPECT_EQ(opened.metadata().at("format"), "pt");
   EXPECT_EQ(reinterpret_cast<uintptr_t>(opened.data_base()) % 8, 0u);
-  EXPECT_EQ(opened.tensors().size(), 12u);
+  EXPECT_EQ(opened.tensors().size(), 13u);
   for (const auto& tensor : opened.tensors()) {
     const auto v = opened.view(tensor.name);
     ASSERT_TRUE(v.ok()) << v.status();
@@ -63,7 +63,7 @@ TEST(Safetensors, RejectsMalformedHeaderAndDataLayout) {
       R"({"a":{"dtype":"UNKNOWN","shape":[8],"data_offsets":[0,8]}})", bytes).ok());
   EXPECT_EQ(SafetensorsFile::open(path).status().code(), StatusCode::kInvalidArgument);
   ASSERT_TRUE(write_test_safetensors(path,
-      R"({"a":{"dtype":"F8_E4M3","shape":[8],"data_offsets":[0,8]}})", bytes).ok());
+      R"({"a":{"dtype":"F8_E5M2","shape":[8],"data_offsets":[0,8]}})", bytes).ok());
   EXPECT_EQ(SafetensorsFile::open(path).status().code(), StatusCode::kUnimplemented);
 }
 

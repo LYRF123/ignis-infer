@@ -22,9 +22,16 @@ struct CliOptions {
   LogLevel log_level = LogLevel::kInfo;
 };
 
+struct InspectOptions {
+  std::filesystem::path model_dir, synthetic_dir;
+  bool synthetic = false;
+};
+
+Result<InspectOptions> parse_inspect_args(std::span<const std::string_view> argv);
 Result<CliOptions> parse_args(std::span<const std::string_view> argv);
 inline constexpr std::string_view kCliUsage =
-    "Usage: ignis_cli (--model DIR | --synthetic {llama|qwen2|qwen3} [--synthetic-dir DIR])\n"
+    "Usage: ignis_cli inspect (--model DIR | --synthetic qwen4 [--synthetic-dir DIR])\n"
+    "       ignis_cli (--model DIR | --synthetic {llama|qwen2|qwen3} [--synthetic-dir DIR])\n"
     "                 (--prompt TEXT | --prompt-ids 1,2,3)\n"
     "                 [--max-new-tokens 32] [--temperature 0] [--top-k 0] [--top-p 1] [--seed 0]\n"
     "                 [--max-seq-len 2048] [--max-num-tokens 512] [--block-size 16]\n"

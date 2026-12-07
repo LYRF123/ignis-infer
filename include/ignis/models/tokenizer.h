@@ -11,6 +11,7 @@ namespace ignis {
 
 class Tokenizer {                          // pimpl; move-only; const methods thread-safe
  public:
+  static Result<Tokenizer> from_model_dir(const std::filesystem::path& model_dir);
   static Result<Tokenizer> from_file(const std::filesystem::path& tokenizer_json);
   static Result<Tokenizer> from_json_string(std::string_view json);
   Result<std::vector<int32_t>> encode(std::string_view text, bool add_special_tokens) const; // invalid UTF-8 → kInvalidArgument

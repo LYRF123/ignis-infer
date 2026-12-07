@@ -1,9 +1,7 @@
 #include "ignis/models/synthetic.h"
 
-#include <fstream>
-
 #include "ignis/models/safetensors.h"
-#include "models/loader/json_util.h"
+#include "models/synthetic/tiny_artifacts.h"
 #include "models/tokenizer/byte_level.h"
 #include "models/tokenizer/pretokenizer.h"
 
@@ -18,7 +16,11 @@ uint64_t mix(uint64_t x) {
   return x ^ (x >> 31);
 }
 
-Status write_json(const std::filesystem::path& path, const json& document) {
+}  // namespace
+
+namespace detail {
+
+Status write_synthetic_json(const std::filesystem::path& path, const json& document) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   if (!file) return io_error(str_cat("cannot create ", path.string()));
   file << document.dump(2) << '\n';
@@ -26,7 +28,7 @@ Status write_json(const std::filesystem::path& path, const json& document) {
   return file ? Status() : io_error(str_cat("cannot write ", path.string()));
 }
 
-json build_tokenizer() {
+json build_synthetic_tokenizer(bool qwen4) {
   json vocab = json::object();
   for (size_t b = 0; b < detail::kByteCodepoints.size(); ++b) {
     const auto cp = detail::kByteCodepoints[b];
@@ -56,10 +58,10 @@ json build_tokenizer() {
     }
   }
   const json bytes = {{"type", "ByteLevel"}, {"add_prefix_space", false},
-                      {"trim_offsets", true}, {"use_regex", false}};
-  const json split = {{"type", "Split"}, {"pattern", {{"Regex", detail::kQwenPattern}}},
+                      {"trim_offsets", !qwen4}, {"use_regex", false}};
+  const json split = {{"type", "Split"}, {"pattern", {{"Regex", qwen4 ? kQwen4Pattern : kQwenPattern}}},
                       {"behavior", "Isolated"}, {"invert", false}};
-  return {{"version", "1.0"}, {"normalizer", nullptr}, {"post_processor", nullptr},
+  json tokenizer = {{"version", "1.0"}, {"normalizer", nullptr}, {"post_processor", nullptr},
           {"pre_tokenizer", {{"type", "Sequence"}, {"pretokenizers", {split, bytes}}}},
           {"decoder", bytes},
           {"added_tokens", json::array({{{"id", 319}, {"content", "<|endoftext|>"},
@@ -69,9 +71,14 @@ json build_tokenizer() {
                      {"byte_fallback", false}, {"continuing_subword_prefix", nullptr},
                      {"end_of_word_suffix", nullptr}, {"vocab", std::move(vocab)},
                      {"merges", std::move(merges)}}}};
+  if (qwen4) {
+    tokenizer["post_processor"] = bytes;
+    tokenizer["model"]["ignore_merges"] = true;
+  }
+  return tokenizer;
 }
 
-}  // namespace
+}  // namespace detail
 
 Status write_tiny_model(const std::filesystem::path& dir, const TinyModelOptions& opts) {
   if (opts.weight_dtype != DType::kF32 && opts.weight_dtype != DType::kBF16 &&
@@ -146,15 +153,15 @@ Status write_tiny_model(const std::filesystem::path& dir, const TinyModelOptions
     IGNIS_RETURN_IF_ERROR(add(1, "model.norm.weight", {h}, 0.1f, 1.0f));
     if (!qwen2) IGNIS_RETURN_IF_ERROR(add(1, "lm_head.weight", {vocab, h}, 0.15f));
 
-    IGNIS_RETURN_IF_ERROR(write_json(dir / "config.json", config));
-    IGNIS_RETURN_IF_ERROR(write_json(dir / "tokenizer.json", build_tokenizer()));
+    IGNIS_RETURN_IF_ERROR(detail::write_synthetic_json(dir / "config.json", config));
+    IGNIS_RETURN_IF_ERROR(detail::write_synthetic_json(dir / "tokenizer.json", detail::build_synthetic_tokenizer(false)));
     const auto index = dir / "model.safetensors.index.json";
     if (opts.sharded) {
       for (size_t i = 0; i < writers.size(); ++i) {
         writers[i].set_metadata("format", "pt");
         IGNIS_RETURN_IF_ERROR(writers[i].write(dir / shard_names[i]));
       }
-      return write_json(index, {{"weight_map", std::move(weight_map)}});
+      return detail::write_synthetic_json(index, {{"weight_map", std::move(weight_map)}});
     }
     writers[0].set_metadata("format", "pt");
     IGNIS_RETURN_IF_ERROR(writers[0].write(dir / "model.safetensors"));

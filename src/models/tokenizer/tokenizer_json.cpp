@@ -68,8 +68,9 @@ Status read_pre(const json& value, TokenizerData& data) {
   const auto& pattern = field(split, "pattern");
   IGNIS_RETURN_IF_ERROR(fields(pattern, "pre_tokenizer.pretokenizers[0].pattern", {"Regex"}));
   const auto& regex = field(pattern, "Regex");
-  if (regex == kQwenPattern) data.max_digits = 1;
-  else if (regex == kLlamaPattern) data.max_digits = 3;
+  if (regex == kQwenPattern) data.pretokenizer = PretokenizerKind::kQwen2;
+  else if (regex == kLlamaPattern) data.pretokenizer = PretokenizerKind::kLlama3;
+  else if (regex == kQwen4Pattern) data.pretokenizer = PretokenizerKind::kQwen4;
   else return unimplemented("pre_tokenizer.pretokenizers[0].pattern.Regex");
 
   constexpr auto bytes_path = "pre_tokenizer.pretokenizers[1]";

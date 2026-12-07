@@ -15,7 +15,7 @@ int32_t fold(int32_t cp) {
   if (cp >= 'A' && cp <= 'Z') return cp + 32;
   return cp == 0x17f ? 's' : cp;
 }
-size_t end_of_piece(const std::vector<Character>& chars, size_t i, size_t n, int max_digits) {
+size_t end_of_piece(const std::vector<Character>& chars, size_t i, size_t n, PretokenizerKind kind) {
   const auto& c = chars[i];
   const auto& next = chars[i + 1];
   if (c.cp == '\'') {
@@ -26,15 +26,19 @@ size_t end_of_piece(const std::vector<Character>& chars, size_t i, size_t n, int
       if (((a == 'r' || a == 'v') && b == 'e') || (a == 'l' && b == 'l')) return i + 3;
     }
   }
-  if (c.kind == CharKind::kLetter || (c.kind != CharKind::kNumber && !newline(c.cp) &&
-                                    next.kind == CharKind::kLetter)) {
+  const auto word = [kind](CharKind category) {
+    return category == CharKind::kLetter ||
+           (kind == PretokenizerKind::kQwen4 && category == CharKind::kMark);
+  };
+  if (word(c.kind) || (c.kind != CharKind::kNumber && !newline(c.cp) && word(next.kind))) {
     size_t j = i + 1;
-    while (j < n && chars[j].kind == CharKind::kLetter) ++j;
+    while (j < n && word(chars[j].kind)) ++j;
     return j;
   }
   if (c.kind == CharKind::kNumber) {
+    const size_t max_digits = kind == PretokenizerKind::kLlama3 ? 3 : 1;
     size_t j = i + 1;
-    while (j < n && j - i < static_cast<size_t>(max_digits) && chars[j].kind == CharKind::kNumber) ++j;
+    while (j < n && j - i < max_digits && chars[j].kind == CharKind::kNumber) ++j;
     return j;
   }
   size_t j = c.cp == ' ' ? i + 1 : i;
@@ -54,18 +58,22 @@ size_t end_of_piece(const std::vector<Character>& chars, size_t i, size_t n, int
 }
 }  // namespace
 
-std::vector<std::string_view> pretokenize(std::string_view text, int max_digits) {
+std::vector<std::string_view> pretokenize(std::string_view text, PretokenizerKind kind) {
   std::vector<Character> chars;
   for (size_t offset = 0; offset < text.size();) {
     const auto unit = next_utf8(text.substr(offset));
-    chars.push_back({unit.codepoint, char_kind(unit.codepoint), offset});
+    auto category = char_kind(unit.codepoint);
+    if (kind != PretokenizerKind::kQwen4 && category == CharKind::kMark) {
+      category = CharKind::kOther;
+    }
+    chars.push_back({unit.codepoint, category, offset});
     offset += unit.bytes;
   }
   const auto n = chars.size();
   chars.push_back({-1, CharKind::kOther, text.size()});
   std::vector<std::string_view> pieces;
   for (size_t i = 0; i < n;) {
-    const auto end = end_of_piece(chars, i, n, max_digits);
+    const auto end = end_of_piece(chars, i, n, kind);
     pieces.push_back(text.substr(chars[i].offset, chars[end].offset - chars[i].offset));
     i = end;
   }
