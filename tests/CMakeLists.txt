@@ -24,22 +24,30 @@ function(ignis_add_gtest name)
 endfunction()
 
 ignis_add_gtest(ignis_test_core LABEL unit SOURCES
-  core/test_status_result.cpp core/test_dtype.cpp core/test_shape_tensor_view.cpp
+  core/test_status_result.cpp core/test_dtype.cpp core/test_dtype_f8.cpp core/test_shape_tensor_view.cpp
   core/test_allocator_arena.cpp core/test_logging.cpp)
 ignis_add_gtest(ignis_test_loader LABEL unit SOURCES
-  loader/test_safetensors.cpp loader/test_weight_store.cpp loader/test_model_config.cpp)
+  loader/test_safetensors.cpp loader/test_weight_store.cpp loader/test_model_config.cpp
+  loader/test_qwen4_config.cpp loader/test_block_fp8.cpp loader/test_qwen4_weights.cpp)
+target_compile_definitions(ignis_test_loader PRIVATE
+  IGNIS_QWEN4_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/qwen4")
 ignis_add_gtest(ignis_test_backend LABEL unit SOURCES
   backend/test_cpu_basic_ops.cpp backend/test_cpu_rope_kv.cpp backend/test_cpu_attention.cpp
   backend/test_cpu_sample.cpp backend/test_paged_kv_cache.cpp)
 ignis_add_gtest(ignis_test_tokenizer LABEL unit LIBS ignis::tokenizer SOURCES
-  tokenizer/test_pretokenizer.cpp tokenizer/test_tokenizer_synthetic.cpp)
+  tokenizer/test_pretokenizer.cpp tokenizer/test_tokenizer_synthetic.cpp tokenizer/test_pretokenizer_qwen4.cpp)
 target_include_directories(ignis_test_tokenizer PRIVATE "${PROJECT_SOURCE_DIR}/src")
-ignis_add_gtest(ignis_test_models LABEL unit SOURCES models/test_llama_family_tiny.cpp)
+ignis_add_gtest(ignis_test_models LABEL unit SOURCES
+  models/test_llama_family_tiny.cpp models/test_qwen4_ple_tables.cpp)
+target_include_directories(ignis_test_models PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(ignis_test_models PRIVATE
+  IGNIS_QWEN4_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/qwen4")
 ignis_add_gtest(ignis_test_noalloc LABEL unit SOURCES models/test_forward_noalloc.cpp)
 ignis_add_gtest(ignis_test_runtime LABEL unit LIBS ignis::runtime ignis::tokenizer SOURCES
   runtime/test_generator.cpp)
 ignis_add_gtest(ignis_test_golden LABEL golden LIBS ignis::tokenizer ignis::runtime SOURCES
-  golden/test_dtype_golden.cpp golden/test_tokenizer_golden.cpp golden/test_tiny_golden.cpp)
+  golden/test_dtype_golden.cpp golden/test_tokenizer_golden.cpp golden/test_tiny_golden.cpp
+  golden/test_qwen4_fp8_golden.cpp golden/test_qwen4_real_manifest.cpp)
 ignis_add_gtest(ignis_test_golden_real LABEL slow TIMEOUT 1800
   LIBS ignis::tokenizer ignis::runtime SOURCES golden/test_real_model_golden.cpp)
 
@@ -51,6 +59,10 @@ if(IGNIS_BUILD_APPS)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/apps/test_cli_padding.py"
               $<TARGET_FILE:ignis_cli>)
     set_tests_properties(smoke.cli_model_padding PROPERTIES LABELS smoke)
+    add_test(NAME smoke.cli_inspect_qwen4
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/apps/test_cli_inspect_qwen4.py"
+              $<TARGET_FILE:ignis_cli>)
+    set_tests_properties(smoke.cli_inspect_qwen4 PROPERTIES LABELS smoke)
   endif()
   foreach(_arch llama qwen2 qwen3)
     add_test(NAME smoke.cli_synthetic_${_arch}

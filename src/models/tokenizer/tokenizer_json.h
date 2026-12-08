@@ -4,6 +4,7 @@
 
 #include "models/tokenizer/added_vocab.h"
 #include "models/tokenizer/bpe.h"
+#include "models/tokenizer/pretokenizer.h"
 
 namespace ignis::detail {
 
@@ -15,7 +16,7 @@ struct TokenizerData {
   std::unordered_map<int32_t, Entry> entries;
   std::vector<int32_t> single_template;  // -1 represents the encoded input sequence.
   int32_t vocab_size = 0;
-  int max_digits = 1;
+  PretokenizerKind pretokenizer = PretokenizerKind::kQwen2;
   bool nfc = false;
 };
 

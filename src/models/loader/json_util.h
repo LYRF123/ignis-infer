@@ -12,6 +12,10 @@
 namespace ignis::detail {
 
 inline Result<std::string> read_text(const std::filesystem::path& path) {
+  std::error_code ec;
+  if (std::filesystem::is_directory(path, ec)) {
+    return io_error(str_cat("cannot read directory ", path.string()));
+  }
   errno = 0;
   std::ifstream input(path, std::ios::binary);
   if (!input) {

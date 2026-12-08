@@ -18,9 +18,9 @@ TEST(Pretokenizer, OrderedRulesAndWhitespaceBacktracking) {
     {"x\u200by", {"x", "\u200by"}}, {"a \r \n  ", {"a", " \r \n", "  "}},
   };
   for (const auto& example : cases) {
-    EXPECT_EQ(detail::pretokenize(example.text, 1), example.expected) << example.text;
+    EXPECT_EQ(detail::pretokenize(example.text, detail::PretokenizerKind::kQwen2), example.expected) << example.text;
   }
-  EXPECT_EQ(detail::pretokenize("12345", 3), (std::vector<std::string_view>{"123", "45"}));
+  EXPECT_EQ(detail::pretokenize("12345", detail::PretokenizerKind::kLlama3), (std::vector<std::string_view>{"123", "45"}));
 }
 
 }  // namespace

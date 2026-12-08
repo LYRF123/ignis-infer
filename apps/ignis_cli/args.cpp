@@ -33,6 +33,31 @@ Status read_prompt_ids(std::string_view text, std::vector<int32_t>& ids) {
 
 }  // namespace
 
+Result<InspectOptions> parse_inspect_args(std::span<const std::string_view> argv) {
+  InspectOptions opts;
+  std::set<std::string_view> seen;
+  for (size_t i = 0; i < argv.size(); ++i) {
+    const auto key = argv[i];
+    if (!seen.insert(key).second) return invalid_argument(str_cat("duplicate ", key));
+    if (i + 1 == argv.size()) return invalid_argument(str_cat("missing value for ", key));
+    const auto value = argv[++i];
+    if (value.empty() || value.starts_with("--")) {
+      return invalid_argument(str_cat("missing value for ", key));
+    }
+    if (key == "--model") opts.model_dir = value;
+    else if (key == "--synthetic-dir") opts.synthetic_dir = value;
+    else if (key == "--synthetic" && value == "qwen4") opts.synthetic = true;
+    else return invalid_argument(str_cat("invalid inspect option ", key, " ", value));
+  }
+  if (opts.model_dir.empty() == !opts.synthetic) {
+    return invalid_argument("provide exactly one of --model and --synthetic qwen4");
+  }
+  if (!opts.synthetic && !opts.synthetic_dir.empty()) {
+    return invalid_argument("--synthetic-dir requires --synthetic qwen4");
+  }
+  return opts;
+}
+
 Result<CliOptions> parse_args(std::span<const std::string_view> argv) {
   CliOptions opts;
   opts.log_level = log_level();

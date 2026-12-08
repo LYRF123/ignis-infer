@@ -15,6 +15,19 @@ Tokenizer::Tokenizer(Tokenizer&&) noexcept = default;
 Tokenizer& Tokenizer::operator=(Tokenizer&&) noexcept = default;
 Tokenizer::~Tokenizer() = default;
 
+Result<Tokenizer> Tokenizer::from_model_dir(const std::filesystem::path& model_dir) {
+  const auto root_path = model_dir / "tokenizer.json";
+  std::error_code ec;
+  const auto status = std::filesystem::symlink_status(root_path, ec);
+  if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
+    return io_error(str_cat(root_path.string(), ": ", ec.message()));
+  }
+  if (status.type() != std::filesystem::file_type::not_found) {
+    return from_file(root_path);
+  }
+  return from_file(model_dir / "tokenizer-compat" / "tokenizer.json");
+}
+
 Result<Tokenizer> Tokenizer::from_file(const std::filesystem::path& tokenizer_json) {
   IGNIS_ASSIGN_OR_RETURN(auto source, detail::read_text(tokenizer_json));
   auto result = from_json_string(source);
@@ -37,7 +50,7 @@ Result<std::vector<int32_t>> Tokenizer::encode(std::string_view text, bool add_s
       IGNIS_ASSIGN_OR_RETURN(normalized, normalize_nfc(segment));
       segment = normalized;
     }
-    for (const auto piece : pretokenize(segment, data.max_digits)) data.bpe.encode(piece, ids);
+    for (const auto piece : pretokenize(segment, data.pretokenizer)) data.bpe.encode(piece, ids);
     return {};
   };
   size_t start = 0;

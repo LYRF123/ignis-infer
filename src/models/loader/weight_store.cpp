@@ -1,5 +1,6 @@
 #include "ignis/models/weight_store.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -12,20 +13,39 @@
 namespace ignis {
 
 Result<std::shared_ptr<const WeightStore>> WeightStore::open_dir(const std::filesystem::path& dir) {
+  return open_dir(dir, {});
+}
+
+Result<std::shared_ptr<const WeightStore>> WeightStore::open_dir(
+    const std::filesystem::path& dir, const WeightFilter& filter) {
   const auto index_path = dir / "model.safetensors.index.json";
   std::error_code ec;
   const bool has_index = std::filesystem::exists(index_path, ec);
   if (ec) return io_error(str_cat(index_path.string(), ": ", ec.message()));
   if (!has_index) {
     const std::filesystem::path path = dir / "model.safetensors";
-    return open_files({&path, 1});
+    return open_impl({&path, 1}, nullptr, filter);
   }
   IGNIS_ASSIGN_OR_RETURN(auto source, detail::read_text(index_path));
   using nlohmann::json;
   try {
-    const auto index = json::parse(source, nullptr, false);
+    bool duplicate = false;
+    std::vector<std::set<std::string, std::less<>>> object_keys;
+    const auto on_parse = [&](int, json::parse_event_t event, json& value) {
+      if (event == json::parse_event_t::object_start) object_keys.emplace_back();
+      if (event == json::parse_event_t::object_end && !object_keys.empty()) object_keys.pop_back();
+      if (event == json::parse_event_t::key && !object_keys.empty() &&
+          !object_keys.back().emplace(value.get_ref<const std::string&>()).second) {
+        duplicate = true;
+      }
+      return true;
+    };
+    const auto index = json::parse(source, on_parse, false);
     if (!index.is_object() || !index.contains("weight_map") || !index["weight_map"].is_object()) {
       return data_loss(str_cat(index_path.string(), ": invalid weight_map"));
+    }
+    if (duplicate) {
+      return data_loss(str_cat(index_path.string(), ": duplicate JSON key in index"));
     }
     std::set<std::filesystem::path> unique_paths;
     std::map<std::string, std::filesystem::path> entries;
@@ -49,7 +69,7 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_dir(const std::file
       int fd;
       ~Directory() { ::close(fd); }
     } directory{fd};
-    return open_impl(paths, &entries, directory.fd);
+    return open_impl(paths, &entries, filter, directory.fd);
   } catch (const json::exception& e) {
     return data_loss(str_cat(index_path.string(), ": ", e.what()));
   }
@@ -57,11 +77,11 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_dir(const std::file
 Result<std::shared_ptr<const WeightStore>> WeightStore::open_files(
     std::span<const std::filesystem::path> files) {
   if (files.empty()) return invalid_argument("no weight files");
-  return open_impl(files, nullptr);
+  return open_impl(files, nullptr, {});
 }
 Result<std::shared_ptr<const WeightStore>> WeightStore::open_impl(
     std::span<const std::filesystem::path> paths,
-    const std::map<std::string, std::filesystem::path>* index, int model_fd) {
+    const std::map<std::string, std::filesystem::path>* index, const WeightFilter& filter, int model_fd) {
   auto store = std::make_shared<WeightStore>();
   std::map<std::string, std::filesystem::path> actual;
   std::set<std::filesystem::path> opened;
@@ -69,10 +89,17 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_impl(
     if (!opened.insert(path).second) continue;
     IGNIS_ASSIGN_OR_RETURN(auto shard, model_fd >= 0 ? SafetensorsFile::open_shard(model_fd, path)
                                                     : SafetensorsFile::open(path));
+    bool keep_shard = false;
     for (const auto& info : shard.tensors()) {
       if (!actual.emplace(info.name, path).second) {
         return data_loss(str_cat(path.string(), ": duplicate tensor ", info.name));
       }
+      if (std::any_of(filter.skip_prefixes.begin(), filter.skip_prefixes.end(),
+                      [&](const std::string& prefix) { return info.name.starts_with(prefix); })) {
+        store->skipped_.push_back(info.name);
+        continue;
+      }
+      keep_shard = true;
       auto view = shard.view(info.name);
       if (!view.ok() && view.status().code() == StatusCode::kFailedPrecondition) {
         const auto size = static_cast<size_t>(info.end - info.begin);
@@ -85,13 +112,19 @@ Result<std::shared_ptr<const WeightStore>> WeightStore::open_impl(
       if (!view.ok()) return view.status();
       store->views_.emplace(info.name, *view);
     }
-    store->files_.push_back(std::move(shard));
+    if (keep_shard) store->files_.push_back(std::move(shard));
   }
   if (index) {
     for (const auto& [name, path] : *index) {
       const auto it = actual.find(name);
       if (it == actual.end() || it->second != path) {
         return data_loss(str_cat(path.string(), ": index tensor missing from shard: ", name));
+      }
+    }
+    for (const auto& [name, path] : actual) {
+      const auto it = index->find(name);
+      if (it == index->end() || it->second != path) {
+        return data_loss(str_cat(path.string(), ": shard tensor missing from index: ", name));
       }
     }
   }

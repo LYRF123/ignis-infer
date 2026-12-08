@@ -78,7 +78,9 @@ ignis_add_library(ignis_backend
 ignis_add_library(ignis_loader
   SOURCES src/models/loader/mapped_file.cpp src/models/loader/safetensors.cpp
           src/models/loader/safetensors_writer.cpp src/models/loader/weight_store.cpp
-          src/models/loader/model_config.cpp
+          src/models/loader/model_config.cpp src/models/quant/block_fp8.cpp
+          src/models/qwen4/qwen4_config.cpp src/models/qwen4/ple_tables.cpp
+          src/models/qwen4/qwen4_weights.cpp
   PUBLIC_DEPS ignis_core
   PRIVATE_DEPS ignis::nlohmann_json)
 
@@ -100,7 +102,7 @@ ignis_add_library(ignis_runtime
   PUBLIC_DEPS ignis_models)
 
 ignis_add_library(ignis_synthetic
-  SOURCES src/models/synthetic/tiny_model.cpp
+  SOURCES src/models/synthetic/tiny_model.cpp src/models/synthetic/tiny_qwen4.cpp
   PUBLIC_DEPS ignis_core ignis_loader
   PRIVATE_DEPS ignis::nlohmann_json)
 

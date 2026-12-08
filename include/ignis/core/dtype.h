@@ -8,12 +8,13 @@
 
 namespace ignis {
 
-enum class DType : uint8_t { kF32, kF16, kBF16, kF64, kI8, kU8, kI16, kI32, kI64, kBool };
+enum class DType : uint8_t { kF32, kF16, kBF16, kF64, kI8, kU8, kI16, kI32, kI64, kBool, kF8E4M3 };
 
 constexpr size_t dtype_size(DType dtype) noexcept {
   switch (dtype) {
     case DType::kI8:
     case DType::kU8:
+    case DType::kF8E4M3:
     case DType::kBool: return 1;
     case DType::kF16:
     case DType::kBF16:
@@ -29,10 +30,14 @@ constexpr size_t dtype_size(DType dtype) noexcept {
 std::string_view dtype_name(DType dtype) noexcept;
 Result<DType> dtype_from_name(std::string_view name);
 
-constexpr bool dtype_is_float(DType dtype) noexcept { return dtype <= DType::kF64; }
+constexpr bool dtype_is_float(DType dtype) noexcept {
+  return dtype == DType::kF32 || dtype == DType::kF16 || dtype == DType::kBF16 ||
+         dtype == DType::kF64 || dtype == DType::kF8E4M3;
+}
 
 struct f16_t { uint16_t bits; };
 struct bf16_t { uint16_t bits; };
+struct f8e4m3_t { uint8_t bits; };
 
 template <class T> struct DTypeOf;
 template <> struct DTypeOf<float> { static constexpr DType value = DType::kF32; };
@@ -45,6 +50,7 @@ template <> struct DTypeOf<int64_t> { static constexpr DType value = DType::kI64
 template <> struct DTypeOf<bool> { static constexpr DType value = DType::kBool; };
 template <> struct DTypeOf<f16_t> { static constexpr DType value = DType::kF16; };
 template <> struct DTypeOf<bf16_t> { static constexpr DType value = DType::kBF16; };
+template <> struct DTypeOf<f8e4m3_t> { static constexpr DType value = DType::kF8E4M3; };
 template <class T> inline constexpr DType dtype_of_v = DTypeOf<T>::value;
 
 inline float bf16_bits_to_f32(uint16_t b) noexcept {
@@ -92,6 +98,9 @@ inline uint16_t f32_to_f16_bits(float f) noexcept {
   const uint32_t rounded = (significand + ((1U << (shift - 1)) - 1U) + (whole & 1U)) >> shift;
   return static_cast<uint16_t>(sign | rounded);
 }
+
+float f8e4m3_bits_to_f32(uint8_t bits) noexcept;
+uint8_t f32_to_f8e4m3_bits(float value) noexcept;
 
 Status convert_to_f32(const void* src, DType src_dtype, float* dst, size_t n) noexcept;
 Status convert_from_f32(const float* src, DType dst_dtype, void* dst, size_t n) noexcept;

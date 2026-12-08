@@ -19,4 +19,8 @@ Status write_tiny_model(const std::filesystem::path& dir, const TinyModelOptions
 // Tokenizer: 256 byte tokens (id = byte), ≥16 merges (ids 256..), QWEN2 pattern, normalizer null,
 //            added special "<|endoftext|>" id 319 = eos_token_id.
 
+struct TinyQwen4Options { uint64_t seed = 0x1915; };
+// Writes the three-shard FP8 checkpoint, index, config, and compatible tokenizer.
+Status write_tiny_qwen4_model(const std::filesystem::path& dir, const TinyQwen4Options& opts = {});
+
 }  // namespace ignis

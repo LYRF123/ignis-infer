@@ -4,7 +4,7 @@
 
 namespace ignis::detail {
 
-enum class CharKind { kLetter, kNumber, kSpace, kOther };
+enum class CharKind { kLetter, kNumber, kSpace, kOther, kMark };
 struct Utf8Unit {
   int32_t codepoint = -1;
   size_t bytes = 0;

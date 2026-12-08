@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <fstream>
 
 #include <nlohmann/json.hpp>
@@ -45,6 +46,41 @@ TEST(TokenizerGolden, Qwen3) {
   IGNIS_GOLDEN_OR_SKIP("tokenizer/qwen3-0.6b.jsonl");
   compare(golden_dir() / "tokenizer/qwen3-0.6b.jsonl");
 }
+TEST(Qwen4TokenizerGolden, CompatibilityAndTiktoken) {
+  const auto path = golden_dir() / "qwen4" / "tokenizer.json";
+  const char* dir = std::getenv("IGNIS_GOLDEN_DIR");
+  if (!dir || !*dir || !std::filesystem::is_regular_file(path)) {
+    if (std::getenv("IGNIS_REQUIRE_QWEN4")) FAIL() << "Missing golden " << path;
+    GTEST_SKIP() << "Missing golden " << path;
+  }
+  std::ifstream input(path);
+  ASSERT_TRUE(input);
+  const auto golden = json::parse(input);
+  const auto tok = Tokenizer::from_model_dir(golden.at("model_dir").get<std::string>());
+  ASSERT_TRUE(tok.ok()) << tok.status();
+  EXPECT_EQ(tok->token_to_id("Reason"), 24342);
+  const auto& cases = golden.at("cases");
+  ASSERT_GE(cases.size(), 20u);
+  size_t differences = 0;
+  for (const auto& sample : cases) {
+    const auto& text = sample.at("text").get_ref<const std::string&>();
+    SCOPED_TRACE(sample.at("text").dump());
+    const auto compat = sample.at("ids").get<std::vector<int32_t>>();
+    const auto tiktoken = sample.at("tiktoken_ids").get<std::vector<int32_t>>();
+    const auto encoded = tok->encode(text, false);
+    ASSERT_TRUE(encoded.ok()) << encoded.status();
+    ASSERT_EQ(*encoded, compat);
+    if (compat == tiktoken) {
+      EXPECT_EQ(*encoded, tiktoken);
+    } else {
+      ++differences;
+    }
+    EXPECT_EQ(tok->decode(*encoded, false).value(), text);
+  }
+  RecordProperty("compat_tiktoken_differences", static_cast<int>(differences));
+  EXPECT_EQ(differences, golden.at("differences").get<size_t>());
+}
+
 TEST(TokenizerGolden, OptionalLlama32) {
   const auto path = golden_dir() / "tokenizer/llama-3.2-1b.jsonl";
   if (!std::filesystem::is_regular_file(path)) GTEST_SKIP() << "Optional Llama-3.2 tokenizer not provisioned";

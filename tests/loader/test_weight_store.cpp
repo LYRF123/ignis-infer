@@ -43,6 +43,26 @@ TEST(WeightStore, IndexMappingAndErrors) {
   ASSERT_TRUE(duplicate.add("left", DType::kF32, {}, std::as_bytes(std::span(&value, 1))).ok());
   ASSERT_TRUE(duplicate.write(dir.path() / "duplicate.safetensors").ok());
   check(R"({"weight_map":{"left":"left.safetensors","right":"duplicate.safetensors"}})", StatusCode::kDataLoss);
+
+  // Duplicate JSON keys inside weight_map must fail even when the surviving mapping is valid.
+  check(R"({"weight_map":{"left":"left.safetensors","left":"left.safetensors"}})", StatusCode::kDataLoss);
+  check(R"({"weight_map":{"left":"right.safetensors","left":"left.safetensors"}})", StatusCode::kDataLoss);
+
+  // Tensors present in an opened shard but omitted from weight_map must fail (including filtered).
+  SafetensorsWriter extra;
+  ASSERT_TRUE(extra.add("left", DType::kF32, {}, std::as_bytes(std::span(&value, 1))).ok());
+  ASSERT_TRUE(extra.add("unlisted", DType::kF32, {}, std::as_bytes(std::span(&value, 1))).ok());
+  ASSERT_TRUE(extra.write(dir.path() / "extra.safetensors").ok());
+  check(R"({"weight_map":{"left":"extra.safetensors"}})", StatusCode::kDataLoss);
+
+  SafetensorsWriter extra_filtered;
+  ASSERT_TRUE(extra_filtered.add("left", DType::kF32, {}, std::as_bytes(std::span(&value, 1))).ok());
+  ASSERT_TRUE(extra_filtered.add("model.visual.unlisted", DType::kF32, {},
+                                 std::as_bytes(std::span(&value, 1))).ok());
+  ASSERT_TRUE(extra_filtered.write(dir.path() / "extra_filtered.safetensors").ok());
+  std::ofstream(index) << R"({"weight_map":{"left":"extra_filtered.safetensors"}})";
+  const WeightFilter filter{{"model.visual.", "mtp."}};
+  EXPECT_EQ(WeightStore::open_dir(dir.path(), filter).status().code(), StatusCode::kDataLoss);
 }
 
 TEST(WeightStore, IndexedShardSymlinksStayInModelOrVerifiedHubCache) {
