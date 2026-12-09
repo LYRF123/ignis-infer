@@ -24,6 +24,7 @@ class Generator {                       // single-sequence offline generation
   Backend* backend_ = nullptr;
   int32_t block_size_ = 0;
   PagedKvCache kv_;
+  std::unique_ptr<SequenceStateStore> state_;
   Arena arena_;
   Buffer logits_;
   Buffer sample_workspace_;

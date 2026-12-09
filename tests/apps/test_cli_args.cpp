@@ -30,6 +30,11 @@ TEST(CliArgs, AcceptsModelOrSyntheticAndBothPromptRepresentations) {
   args = parse_args(ids);
   ASSERT_TRUE(args.ok()) << args.status();
   EXPECT_EQ(args->prompt_ids, (std::vector<int32_t>{1, 2, 3}));
+  const std::string_view qwen4[] = {"--synthetic", "qwen4", "--prompt", "x", "--threads", "4"};
+  args = parse_args(qwen4);
+  ASSERT_TRUE(args.ok()) << args.status();
+  EXPECT_EQ(args->synthetic, TinyArch::kQwen4);
+  EXPECT_EQ(args->threads, 4);
 }
 
 TEST(CliArgs, RejectsBadFlagsAndValues) {
@@ -51,7 +56,7 @@ TEST(CliArgs, RejectsBadFlagsAndValues) {
       {"--temperature", "-0.5"}, {"--top-k", "-1"}, {"--top-p", "0"}, {"--top-p", "1.1"},
       {"--seed", "-1"}, {"--seed", "18446744073709551616"}, {"--max-seq-len", "0"},
       {"--max-num-tokens", "-1"}, {"--block-size", "0"}, {"--add-special-tokens", "2"},
-      {"--log-level", "verbose"},
+      {"--log-level", "verbose"}, {"--threads", "0"}, {"--threads", "-1"},
   };
   for (const auto& [flag, value] : invalid_values) {
     const std::string_view args[] = {"--model", "x", "--prompt", "x", flag, value};

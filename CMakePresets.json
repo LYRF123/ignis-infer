@@ -113,8 +113,14 @@
     },
     {
       "name": "m1-acceptance", "inherits": "linux-cpu-release",
-      "filter": { "include": { "name": "^((Checkpoint/)?Qwen4|DTypeF8|BlockFp8|Pretokenizer|Tokenizer[.]|TokenizerGolden[.]Qwen|smoke[.]cli_inspect_qwen4)" } },
+      "filter": { "include": { "name": "^((Checkpoint/)?Qwen4(Config|Weights|PleTables|Fp8Golden|RealManifest|TokenizerGolden)|DTypeF8|BlockFp8|Pretokenizer|Tokenizer[.]|TokenizerGolden[.]Qwen|smoke[.]cli_inspect_qwen4)" } },
       "environment": { "IGNIS_REQUIRE_QWEN4": "1", "IGNIS_REQUIRE_GOLDEN": "1" }
+    },
+    {
+      "name": "m2-acceptance", "inherits": "linux-cpu-release",
+      "filter": { "include": { "name": "^(Qwen4(Hc|Ple[.]|CausalConv|GatedDelta|Qsa|Moe|State|Tiny|RealGolden)|CpuGemmBlockFp8|ThreadPool|PagedKvCache[.]IndexRegion|ForwardNoAlloc[.]Qwen4|Generator[.]Hybrid|smoke[.]cli_(synthetic_qwen4|generate_qwen4_real))" } },
+      "execution": { "jobs": 1, "timeout": 7200 },
+      "environment": { "IGNIS_REQUIRE_QWEN4_M2": "1" }
     },
     {
       "name": "cuda-sm90", "configurePreset": "cuda-sm90",

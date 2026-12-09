@@ -1,0 +1,13 @@
+transformers @ git+https://github.com/huggingface/transformers.git@cff9901bbfb566efe5ff4aee9953f4ae8ce5e8a9
+huggingface-hub>=2.4.0,<3.0
+tokenizers>=0.23.1,<0.24.0
+safetensors>=0.8.0
+regex>=2025.10.22
+accelerate>=1.1.0
+jinja2>=3.1.6
+# Runtime dependencies of the pinned Transformers core, excluding external kernels.
+numpy>=1.17
+packaging>=20.0
+pyyaml>=5.1
+typer
+tqdm>=4.60

@@ -7,12 +7,14 @@
 namespace ignis {
 
 class LlamaFamilyModel;
+class Qwen4Model;
 class CpuRefBackend;
 struct AttentionMetadata;
 
 namespace detail {
-// Sealed, non-transferable token minted only by LlamaFamilyModel in-place for a
-// specific AttentionMetadata instance after batch-wide KV alias validation succeeds.
+class CpuRefQwen4Ops;
+// Sealed token minted in place by a model for one AttentionMetadata instance
+// after batch-wide KV alias validation succeeds.
 class PrevalidatedKvWrites {
  public:
   constexpr PrevalidatedKvWrites() noexcept = default;
@@ -30,7 +32,9 @@ class PrevalidatedKvWrites {
 
  private:
   friend class ::ignis::LlamaFamilyModel;
+  friend class ::ignis::Qwen4Model;
   friend class ::ignis::CpuRefBackend;
+  friend class CpuRefQwen4Ops;
   constexpr void mark_verified(const AttentionMetadata& meta) noexcept { owner_ = &meta; }
   [[nodiscard]] constexpr bool is_verified_for(const AttentionMetadata& meta) const noexcept {
     return owner_ != nullptr && owner_ == &meta;

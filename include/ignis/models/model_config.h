@@ -7,7 +7,7 @@
 
 namespace ignis {
 
-enum class ModelArch : uint8_t { kLlama, kQwen2, kQwen3 };
+enum class ModelArch : uint8_t { kLlama, kQwen2, kQwen3, kQwen4 };
 enum class RopeType : uint8_t { kDefault, kLlama3 };
 struct RopeConfig {
   RopeType type = RopeType::kDefault; double theta = 10000.0;

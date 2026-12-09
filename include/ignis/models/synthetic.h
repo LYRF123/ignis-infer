@@ -6,7 +6,7 @@
 namespace ignis {
 
 // synthetic.h
-enum class TinyArch : uint8_t { kLlama, kQwen2, kQwen3 };
+enum class TinyArch : uint8_t { kLlama, kQwen2, kQwen3, kQwen4 };
 struct TinyModelOptions { TinyArch arch = TinyArch::kQwen2; DType weight_dtype = DType::kF32;
                           uint64_t seed = 0x1915; bool sharded = false; };
 // Writes config.json, model.safetensors (or 2 shards + model.safetensors.index.json), tokenizer.json.

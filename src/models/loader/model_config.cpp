@@ -177,7 +177,8 @@ Result<ModelConfig> ModelConfig::from_file(const std::filesystem::path& config_j
 }
 
 Status ModelConfig::validate() const {
-  if (arch != ModelArch::kLlama && arch != ModelArch::kQwen2 && arch != ModelArch::kQwen3) {
+  if (arch != ModelArch::kLlama && arch != ModelArch::kQwen2 && arch != ModelArch::kQwen3 &&
+      arch != ModelArch::kQwen4) {
     return unimplemented("model architecture");
   }
   if (arch != ModelArch::kQwen2 && qkv_bias) {

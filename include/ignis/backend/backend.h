@@ -6,6 +6,19 @@
 
 namespace ignis {
 
+struct Fp8BlockWeightView {
+  TensorView q, scale_inv;
+  int32_t block_n = 128, block_k = 128;
+};
+
+struct Fp8RowTableView {
+  std::span<const TensorView> shards;
+  int64_t rows_per_shard = 0, num_rows = 0, dim = 0;
+  float scale = 1.f;
+};
+
+class Qwen4Ops;
+
 // backend.h — every op validates device/dtype/shape/strides/aliasing and returns kInvalidArgument
 // (or the code listed). No op allocates. "row-strided" = rank-2, stride(1)==1, stride(0)>=dim(1).
 class Backend {
@@ -57,6 +70,11 @@ class Backend {
   // out[m,n] = float( Σ_{k ascending} double(a[m,k])*double(w[n,k]) + double(bias[n]) ).
   virtual Status gemm(const TensorView& a, const TensorView& w, const TensorView& bias,
                       const TensorView& out) = 0;
+
+  virtual Status gemm_block_fp8(const TensorView&, const Fp8BlockWeightView&, const TensorView&) {
+    return unimplemented("block FP8 GEMM");
+  }
+  virtual Qwen4Ops* qwen4_ops() noexcept { return nullptr; }
 
   // x F32 [T,2I] row-strided = [gate | up]; out F32 [T,I] contiguous, must not overlap x.
   // out[t,i] = float( g/(1+exp(-g)) * u ) with g,u as double.

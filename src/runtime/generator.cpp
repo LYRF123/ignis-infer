@@ -20,7 +20,8 @@ Result<Generator> Generator::create(CausalLM& model, Backend& backend, int32_t b
   IGNIS_RETURN_IF_ERROR(model.config().validate());
   const auto& limits = model.limits();
   const auto& cfg = model.config();
-  if (block_size <= 0 || limits.max_seq_len <= 0 || limits.max_num_seqs <= 0 ||
+  if (block_size <= 0 || model.kv_block_multiple() <= 0 ||
+      block_size % model.kv_block_multiple() || limits.max_seq_len <= 0 || limits.max_num_seqs <= 0 ||
       limits.max_num_tokens <= 0 || limits.max_seq_len > cfg.max_position_embeddings) {
     return invalid_argument("invalid generation limits");
   }
@@ -33,8 +34,8 @@ Result<Generator> Generator::create(CausalLM& model, Backend& backend, int32_t b
   generator.backend_ = &backend;
   generator.block_size_ = block_size;
   IGNIS_ASSIGN_OR_RETURN(generator.kv_, PagedKvCache::create(alloc,
-      {static_cast<int32_t>(cfg.num_hidden_layers), blocks, block_size,
-       static_cast<int32_t>(cfg.num_key_value_heads), static_cast<int32_t>(cfg.head_dim)}));
+      model.kv_cache_config(blocks, block_size)));
+  IGNIS_ASSIGN_OR_RETURN(generator.state_, model.create_state_store(1, alloc));
   IGNIS_ASSIGN_OR_RETURN(generator.arena_, Arena::create(alloc, model.arena_bytes()));
   IGNIS_ASSIGN_OR_RETURN(generator.logits_, Buffer::allocate(alloc, cfg.vocab_size * sizeof(float)));
   const auto sample_bytes = backend.sample_workspace_bytes(1, cfg.vocab_size);
@@ -83,18 +84,25 @@ Result<GenerationResult> Generator::generate(std::span<const int32_t> prompt,
   }
   result.output_ids.reserve(std::min(options.max_new_tokens, available));
 
+  int32_t state_slot = -1;
+  if (state_) {
+    IGNIS_ASSIGN_OR_RETURN(state_slot, state_->acquire());
+  }
   struct Cleanup {
     bool& running;
     PagedKvCache& cache;
     std::vector<int32_t>& blocks;
+    SequenceStateStore* state;
+    int32_t state_slot;
     ~Cleanup() {
+      if (state) IGNIS_CHECK(state->release(state_slot).ok());
       for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) {
         IGNIS_CHECK(cache.free_block(*it).ok());
       }
       blocks.clear();
       running = false;
     }
-  } cleanup{generating_, kv_, blocks_};
+  } cleanup{generating_, kv_, blocks_, state_.get(), state_slot};
   generating_ = true;
 
   IGNIS_ASSIGN_OR_RETURN(auto logits, logits_.view(DType::kF32, {1, cfg.vocab_size}));
@@ -124,8 +132,12 @@ Result<GenerationResult> Generator::generate(std::span<const int32_t> prompt,
     IGNIS_ASSIGN_OR_RETURN(auto slots, TensorView::make(slots_.data(), DType::kI32, {count}));
     IGNIS_ASSIGN_OR_RETURN(auto positions, TensorView::make(positions_.data(), DType::kI32, {count}));
     IGNIS_ASSIGN_OR_RETURN(auto indices, TensorView::make(&last, DType::kI32, {1}));
+    TensorView state_slots;
+    if (state_) {
+      IGNIS_ASSIGN_OR_RETURN(state_slots, TensorView::make(&state_slot, DType::kI32, {1}));
+    }
     const ForwardBatch batch{tokens, {1, count, count, length, q_start, lens, blocks, slots, positions},
-                             indices};
+                             indices, state_.get(), state_slots};
     const auto status = need_logits ? model_->forward(batch, kv_, arena_, logits)
                                     : model_->prefill_kv(batch, kv_, arena_, logits);
     IGNIS_RETURN_IF_ERROR(status);

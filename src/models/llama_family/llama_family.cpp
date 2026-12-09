@@ -29,6 +29,7 @@ size_t LlamaFamilyModel::arena_bytes() const noexcept { return impl_->arena_byte
 Result<std::unique_ptr<LlamaFamilyModel>> LlamaFamilyModel::load(
     const ModelConfig& cfg, std::shared_ptr<const WeightStore> weights, Backend& backend,
     const RuntimeLimits& limits, Allocator& alloc) {
+  if (cfg.arch == ModelArch::kQwen4) return invalid_argument("Qwen4 requires a hybrid model");
   IGNIS_RETURN_IF_ERROR(cfg.validate());
   if (!weights || limits.max_num_seqs <= 0 || limits.max_num_tokens <= 0 || limits.max_seq_len <= 0 ||
       limits.max_seq_len > cfg.max_position_embeddings) {
@@ -89,7 +90,8 @@ Status LlamaFamilyModel::forward_impl(const ForwardBatch& batch, PagedKvCache& k
   auto meta = batch.attn;
   const bool need_logits = logits.defined();
   const auto& cache = kv.config();
-  if (!cpu_dense(batch.token_ids, DType::kI32, 1) ||
+  if (batch.state || batch.state_slots.defined() || cache.index_dim ||
+      !cpu_dense(batch.token_ids, DType::kI32, 1) ||
       (need_logits && (!cpu_dense(batch.logits_indices, DType::kI32, 1) ||
           batch.logits_indices.dim(0) <= 0 || batch.logits_indices.dim(0) > meta.num_tokens ||
           logits.dim(0) != batch.logits_indices.dim(0) || logits.dim(1) != cfg.vocab_size)) ||
