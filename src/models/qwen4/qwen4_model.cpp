@@ -47,11 +47,12 @@ Status delta(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qw
   const auto o = scratch.tensor({t, hv, dv});
   const auto y = scratch.tensor({t, vdim});
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_qkv, {}, qkv_raw));
-  mutated = true;
+  mutated = mutated || c.linear_conv_kernel_dim > 1;
   IGNIS_RETURN_IF_ERROR(ops.causal_conv_silu(qkv_raw, w.conv1d, 1, meta, slots, state.delta_conv(ordinal), qkv));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_z, {}, z));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_b, {}, b));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_a, {}, a));
+  mutated = true;
   IGNIS_RETURN_IF_ERROR(ops.gated_delta_rule(heads(qkv, 0, hk, dk, dk),
       heads(qkv, hk * dk, hk, dk, dk), heads(qkv, 2 * hk * dk, hv, dv, dv),
       b, a, w.A_log, w.dt_bias, meta, slots, state.delta_S(ordinal), o));

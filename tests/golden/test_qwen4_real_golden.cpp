@@ -136,6 +136,9 @@ TEST_F(Qwen4RealGolden, TeacherForcedDecode) {
     auto logits = run.step(prompt, {&last, 1}).value();
     for (size_t i = 0; i < continuation.size(); ++i) {
       const auto expected = tensor_span<float>(ref.select(0, i).value());
+      ASSERT_GE(expected.size(), 6u);
+      ASSERT_TRUE(std::all_of(expected.begin(), expected.end(), [](float value) { return std::isfinite(value); }))
+          << "non-finite reference logit at decode step " << i;
       auto order = all_indices(expected.size());
       const auto better = [&](int32_t a, int32_t b) { return expected[a] == expected[b] ? a < b : expected[a] > expected[b]; };
       std::partial_sort(order.begin(), order.begin() + 6, order.end(), better);

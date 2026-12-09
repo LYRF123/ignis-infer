@@ -154,13 +154,13 @@ struct LogitMetrics {
   void compare(std::span<const float> actual, std::span<const float> ref, std::span<const int32_t> ids = {},
                std::span<const double> values = {}) {
     ASSERT_EQ(actual.size(), ref.size());
-    EXPECT_TRUE(std::all_of(actual.begin(), actual.end(), [](float value) { return std::isfinite(value); }));
     double dot = 0, sum_a = 0, sum_b = 0, diff = 0;
     for (size_t i = 0; i < actual.size(); ++i) {
       const double a = actual[i], b = ref[i];
       if (!std::isfinite(a) || !std::isfinite(b)) {
-        diff = std::numeric_limits<double>::infinity();
-        continue;
+        max_abs = std::numeric_limits<double>::infinity();
+        ADD_FAILURE() << "Non-finite logit at index " << i << " actual=" << a << " reference=" << b;
+        return;
       }
       dot += a * b;
       sum_a += a * a;

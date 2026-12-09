@@ -11,7 +11,7 @@ namespace ignis {
 namespace {
 using nlohmann::json;
 
-json tiny_config() {
+json tiny_config(const TinyQwen4Options& opts) {
   const json rope = {{"rope_type", "default"},
                      {"rope_theta", 1e7},
                      {"partial_rotary_factor", 0.25},
@@ -41,7 +41,7 @@ json tiny_config() {
       {"linear_num_value_heads", 4},
       {"linear_key_head_dim", 16},
       {"linear_value_head_dim", 16},
-      {"linear_conv_kernel_dim", 4},
+      {"linear_conv_kernel_dim", opts.linear_conv_kernel_dim},
       {"hidden_act", "silu"},
       {"output_gate_type", "sigmoid"},
       {"mamba_ssm_dtype", "float32"},
@@ -172,7 +172,7 @@ Status write_tiny_qwen4_model(const std::filesystem::path& dir, const TinyQwen4O
   std::filesystem::create_directories(dir, ec);
   if (ec) return io_error(str_cat(dir.string(), ": ", ec.message()));
   try {
-    auto source = tiny_config();
+    auto source = tiny_config(opts);
     IGNIS_ASSIGN_OR_RETURN(const auto cfg, Qwen4Config::from_json_string(source.dump()));
     FixtureWriter writer(opts.seed);
     Qwen4Weights views;

@@ -1004,7 +1004,7 @@ class Qwen4Model final : public CausalLM {
      - `smoke.cli_generate_qwen4_real`
 7. **CLI 冒烟**：`ignis_cli --model $IGNIS_QWEN4_DIR --prompt "The capital of France is" --max-new-tokens 16 --threads 12 --print-ids`。记录 prefill_ms 和 decode tok/s，并用 Python `resource.getrusage` 记录峰值 RSS。
 8. **回归**：重跑 M0 验收（`m0-acceptance`）和 M1 验收中的测试子集；检查 GLIBC/GLIBCXX 符号（M1 的逻辑，包含线程池引入的符号）。
-9. **报告**：写出 `build/linux-cpu-release/m2-report.json`，包括每项门槛的实测值、各阶段耗时、峰值内存与显存、R2 的数值（如果运行了）。
+9. **报告**：写出 `build/linux-cpu-release/m2-report.json`，包括退出码、已运行阶段的实测值和耗时、峰值内存与显存、R2 的数值（如果运行了）。用例失败时也记录已产出的指标和首个偏离的层。
 
 ### 4.6 独立审查清单（8 条）
 
@@ -1033,6 +1033,7 @@ class Qwen4Model final : public CausalLM {
 6. **M0/M1 不回退，ABI 安全**：
    - M0 的 golden 和验收全部通过，Llama 路径数值逐位不变；
    - 枚举只在末尾追加；接口只增加；
+   - M2 扩展了 `ForwardBatch`、`KvCacheConfig`、`PagedKvCache` 和 `CpuRefBackend` 的布局。用 M0/M1 头文件编译的调用方需要用 M2 头文件重新编译；
    - include/src 中没有 `throw`，`core/` 中没有 CUDA 头文件；
    - GLIBC ≤ 2.17、GLIBCXX ≤ 3.4.19（包括 `std::thread`）；
    - `check_forbidden_features.sh` 通过。

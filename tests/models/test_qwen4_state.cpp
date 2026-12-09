@@ -198,6 +198,31 @@ TEST(Qwen4State, InjectedFailureBeforeAndAfterFirstStatefulOp) {
   EXPECT_TRUE(state.poisoned(run.slot));
   EXPECT_FALSE(state.poisoned(canary_slot));
   EXPECT_EQ(qwen4_state_bytes(config, state, canary_slot), canary_before);
+
+  ScopedTempDir one_tap_dir;
+  ASSERT_TRUE(write_tiny_qwen4_model(one_tap_dir.path(), {.linear_conv_kernel_dim = 1}).ok());
+  auto one_tap = Qwen4Model::load_from_dir(one_tap_dir.path(), backend, {16, 1, 16}).value();
+  auto one_tap_run = Qwen4Run::create(*one_tap, 1).value();
+  auto& one_tap_state = static_cast<Qwen4StateStore&>(*one_tap_run.state);
+  const auto& one_tap_config = one_tap->qwen4_config().text;
+  const auto initial_state = qwen4_state_bytes(one_tap_config, one_tap_state);
+  const auto initial_cache = qwen4_cache_bytes(one_tap_run.cache);
+  const auto token = std::span<const int32_t>(prompt).first(1);
+
+  // A one-tap convolution has no history to write before in_proj_z.
+  backend.gemm_calls = 0;
+  backend.fail_on_gemm = 2;
+  EXPECT_EQ(one_tap_run.step(token, {&next_last, 1}).status().code(), StatusCode::kInternal);
+  EXPECT_FALSE(one_tap_state.poisoned(one_tap_run.slot));
+  EXPECT_EQ(one_tap_state.tokens(one_tap_run.slot), 0);
+  EXPECT_EQ(qwen4_state_bytes(one_tap_config, one_tap_state), initial_state);
+  EXPECT_EQ(qwen4_cache_bytes(one_tap_run.cache), initial_cache);
+
+  // The output projection follows the recurrent state update.
+  backend.gemm_calls = 0;
+  backend.fail_on_gemm = 5;
+  EXPECT_EQ(one_tap_run.step(token, {&next_last, 1}).status().code(), StatusCode::kInternal);
+  EXPECT_TRUE(one_tap_state.poisoned(one_tap_run.slot));
 }
 
 }  // namespace

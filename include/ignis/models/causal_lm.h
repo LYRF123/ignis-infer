@@ -43,6 +43,15 @@ class CausalLM {
   virtual Status forward(const ForwardBatch& batch, PagedKvCache& kv, Arena& arena,
                          const TensorView& logits_out) = 0;
 
+ private:
+  friend class Generator;
+  // Existing model implementations can use the ordinary logits-producing forward.
+  virtual Status prefill_kv(const ForwardBatch& batch, PagedKvCache& kv, Arena& arena,
+                            const TensorView& fallback_logits) {
+    return forward(batch, kv, arena, fallback_logits);
+  }
+
+ public:
   virtual KvCacheConfig kv_cache_config(int32_t num_blocks, int32_t block_size) const noexcept {
     const auto& cfg = config();
     return {static_cast<int32_t>(cfg.num_hidden_layers), num_blocks, block_size,
@@ -51,14 +60,6 @@ class CausalLM {
   virtual int32_t kv_block_multiple() const noexcept { return 1; }
   virtual Result<std::unique_ptr<SequenceStateStore>> create_state_store(int32_t, Allocator&) const {
     return std::unique_ptr<SequenceStateStore>{};
-  }
-
- private:
-  friend class Generator;
-  // Existing model implementations can use the ordinary logits-producing forward.
-  virtual Status prefill_kv(const ForwardBatch& batch, PagedKvCache& kv, Arena& arena,
-                            const TensorView& fallback_logits) {
-    return forward(batch, kv, arena, fallback_logits);
   }
 };
 

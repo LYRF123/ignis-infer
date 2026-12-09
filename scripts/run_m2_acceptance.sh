@@ -75,13 +75,11 @@ fi
 release="$repo_root/build/linux-cpu-release"
 debug="$repo_root/build/linux-cpu-debug-nosan"
 golden=$(mktemp -d /workdir/ignis-qwen4-m2-golden.XXXXXXXX)
-trap 'rm -rf -- "$golden"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 export IGNIS_QWEN4_M2_GOLDEN_DIR=$golden
 base_golden=${IGNIS_GOLDEN_DIR:-/workdir/ignis-golden}
 m0_pattern='^(DTypeGolden|TokenizerGolden[.](Qwen25|Qwen3)|TinyGolden|RealGolden|ForwardNoAlloc[.]PrefillAndDecodeEveryArchitecture|smoke[.]cli_synthetic_(llama|qwen2|qwen3)$)'
 timings="$golden/timings.tsv"
+junit="$golden/m2-acceptance.xml"
 
 timed() {
   local stage=$1 start elapsed code=0
@@ -150,6 +148,81 @@ ctest_junit() {
     --output-junit "$report" "$@"
 }
 
+write_report() {
+  "$py" - "$junit" "$golden" "$release/m2-report.json" "$1" <<'PY'
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+junit, temporary, report = map(Path, sys.argv[1:4])
+report.parent.mkdir(parents=True, exist_ok=True)
+measurements = {}
+data = {"revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "host": socket.gethostname(), "preset": "m2-acceptance", "exit_code": int(sys.argv[4]),
+        "model_dir": os.environ["IGNIS_QWEN4_DIR"], "measurements": measurements}
+if junit.is_file():
+    shutil.copyfile(junit, report.with_name(junit.name))
+    try:
+        cases = ET.parse(junit).getroot().findall(".//testcase")
+    except ET.ParseError as error:
+        data["junit_parse_error"] = str(error)
+        cases = []
+    for case in cases:
+        for line in (case.findtext("system-out") or "").splitlines():
+            if line.startswith("M2_METRIC "):
+                for metric in line.split()[1:]:
+                    key, value = metric.split("=", 1)
+                    number = float(value)
+                    measurements[key] = number if math.isfinite(number) else value
+cli_output = temporary / "cli.err"
+if cli_output.is_file():
+    for key, value in re.findall(r"(prefill_ms|decode_tok_s)=([0-9.eE+-]+)", cli_output.read_text()):
+        measurements[f"cli_{key}"] = float(value)
+stages = {}
+timing = temporary / "timings.tsv"
+if timing.is_file():
+    for line in timing.read_text().splitlines():
+        name, seconds, code = line.split("\t")
+        stages[name] = {"seconds": int(seconds), "exit_code": int(code)}
+        rss = temporary / f"{name}-rss-kib.txt"
+        if rss.is_file():
+            stages[name]["peak_rss_kib"] = int(rss.read_text())
+data["stages"] = stages
+provenance = temporary / "real_hf_golden.json"
+if provenance.is_file():
+    data["golden_provenance"] = json.loads(provenance.read_text())
+    for metric in ("cuda_peak_allocated_bytes", "cuda_peak_reserved_bytes"):
+        if metric in data["golden_provenance"]:
+            stages.setdefault("real", {})[metric] = data["golden_provenance"][metric]
+stock = temporary / "real_stock.json"
+if stock.is_file():
+    data["stock"] = json.loads(stock.read_text())
+pending = report.with_suffix(".json.tmp")
+pending.write_text(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
+pending.replace(report)
+print(report)
+PY
+}
+
+finish() {
+  local code=$? report_code=0
+  trap - EXIT
+  write_report "$code" || report_code=$?
+  rm -rf -- "$golden"
+  if (( code != 0 )); then exit "$code"; fi
+  exit "$report_code"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 timed debug_configure cmake --preset linux-cpu-debug-nosan
 timed debug_build cmake --build --preset linux-cpu-debug-nosan
 timed debug_tests ctest_junit linux-cpu-debug-nosan "$debug/m2-unit.xml" -L '^(unit|lint|smoke)$'
@@ -170,7 +243,6 @@ if [[ ${IGNIS_M2_STOCK:-0} == 1 ]]; then
   fi
 fi
 
-junit="$release/m2-acceptance.xml"
 timed_with_rss acceptance ctest --preset m2-acceptance \
   --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$junit"
 check_junit "$junit" \
@@ -211,44 +283,3 @@ while IFS= read -r symbol; do
     exit 1
   fi
 done <<<"$symbols"
-
-"$py" - "$junit" "$golden" "$release/m2-report.json" <<'PY'
-import json
-from pathlib import Path
-import re
-import socket
-import subprocess
-import sys
-import xml.etree.ElementTree as ET
-
-junit, temporary, report = map(Path, sys.argv[1:])
-root = ET.parse(junit).getroot()
-measurements = {}
-for case in root.findall(".//testcase"):
-    for line in (case.findtext("system-out") or "").splitlines():
-        if line.startswith("M2_METRIC "):
-            for metric in line.split()[1:]:
-                key, value = metric.split("=", 1)
-                measurements[key] = float(value)
-for key, value in re.findall(r"(prefill_ms|decode_tok_s)=([0-9.eE+-]+)", (temporary / "cli.err").read_text()):
-    measurements[f"cli_{key}"] = float(value)
-stages = {}
-for line in (temporary / "timings.tsv").read_text().splitlines():
-    name, seconds, code = line.split("\t")
-    stages[name] = {"seconds": int(seconds), "exit_code": int(code)}
-    rss = temporary / f"{name}-rss-kib.txt"
-    if rss.is_file():
-        stages[name]["peak_rss_kib"] = int(rss.read_text())
-provenance = json.loads((temporary / "real_hf_golden.json").read_text())
-if "cuda_peak_allocated_bytes" in provenance:
-    stages["real"]["cuda_peak_allocated_bytes"] = provenance["cuda_peak_allocated_bytes"]
-    stages["real"]["cuda_peak_reserved_bytes"] = provenance["cuda_peak_reserved_bytes"]
-stock = temporary / "real_stock.json"
-data = {"revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-        "host": socket.gethostname(), "preset": "m2-acceptance", "measurements": measurements,
-        "stages": stages}
-if stock.is_file():
-    data["stock"] = json.loads(stock.read_text())
-report.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-print(report)
-PY
