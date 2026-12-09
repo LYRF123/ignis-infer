@@ -208,6 +208,8 @@ class ShardedFp8Rows(nn.Module):
         self.dtype = dtype
         self.lut = fp8_lut("cpu")
         self.device = device
+        # Upstream Qwen4MoeTextPleEmbedding reads self.ngram_embedding.weight.device before lookup.
+        self.register_buffer("weight", torch.empty(0, dtype=torch.float8_e4m3fn, device=device), persistent=False)
 
     def forward(self, ids):
         row_ids = ids.cpu().numpy()
@@ -221,7 +223,7 @@ class ShardedFp8Rows(nn.Module):
             hit = (flat >= start) & (flat < start + self.rows_per_shard)
             raw[hit] = table[flat[hit] - start]
         values = (self.lut[torch.from_numpy(raw).long()] * self.scale).to(torch.bfloat16)
-        return values.reshape(*row_ids.shape, width).to(device=self.device, dtype=self.dtype)
+        return values.reshape(*row_ids.shape, width).to(device=self.weight.device, dtype=self.dtype)
 
 
 class LazyFp8Experts(nn.Module):

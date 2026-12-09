@@ -176,6 +176,8 @@ std::vector<std::byte> qwen4_cache_bytes(const PagedKvCache& cache) {
     append(result, cache.v(i));
     if (cache.config().index_dim) append(result, cache.index_k(i));
   }
+  const auto validity = std::as_bytes(cache.slot_state());
+  result.insert(result.end(), validity.begin(), validity.end());
   return result;
 }
 

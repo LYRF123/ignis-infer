@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <vector>
 #include "ignis/core/buffer.h"
 
@@ -24,6 +25,7 @@ class PagedKvCache {
   Status free_block(int32_t block);    // out of range / double free → kInvalidArgument
   int32_t num_free_blocks() const noexcept;
   size_t bytes() const noexcept;
+  std::span<const uint8_t> slot_state() const noexcept { return slot_state_; }
  private:
   friend class LlamaFamilyModel;
   friend class Qwen4Model;

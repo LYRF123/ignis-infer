@@ -71,11 +71,6 @@ class Backend {
   virtual Status gemm(const TensorView& a, const TensorView& w, const TensorView& bias,
                       const TensorView& out) = 0;
 
-  virtual Status gemm_block_fp8(const TensorView&, const Fp8BlockWeightView&, const TensorView&) {
-    return unimplemented("block FP8 GEMM");
-  }
-  virtual Qwen4Ops* qwen4_ops() noexcept { return nullptr; }
-
   // x F32 [T,2I] row-strided = [gate | up]; out F32 [T,I] contiguous, must not overlap x.
   // out[t,i] = float( g/(1+exp(-g)) * u ) with g,u as double.
   virtual Status silu_mul(const TensorView& x, const TensorView& out) = 0;
@@ -86,6 +81,12 @@ class Backend {
   virtual Status sample(const TensorView& logits, std::span<const SamplingParams> params,
                         std::span<const uint64_t> steps, const TensorView& workspace,
                         const TensorView& out_ids) = 0;
+
+  // Additive M2 extensions appended after M0 vtable entries.
+  virtual Status gemm_block_fp8(const TensorView&, const Fp8BlockWeightView&, const TensorView&) {
+    return unimplemented("block FP8 GEMM");
+  }
+  virtual Qwen4Ops* qwen4_ops() noexcept { return nullptr; }
 };
 
 }  // namespace ignis

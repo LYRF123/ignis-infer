@@ -135,8 +135,13 @@ struct TraceComparison {
 };
 
 inline double diff_f64(std::span<const float> actual, std::span<const double> expected) {
+  if (actual.size() != expected.size()) return std::numeric_limits<double>::infinity();
   double maximum = 0;
-  for (size_t i = 0; i < actual.size(); ++i) maximum = std::max(maximum, std::abs(actual[i] - expected[i]));
+  for (size_t i = 0; i < actual.size(); ++i) {
+    const double a = actual[i], e = expected[i];
+    if (!std::isfinite(a) || !std::isfinite(e)) return std::numeric_limits<double>::infinity();
+    maximum = std::max(maximum, std::abs(a - e));
+  }
   return maximum;
 }
 
@@ -153,6 +158,10 @@ struct LogitMetrics {
     double dot = 0, sum_a = 0, sum_b = 0, diff = 0;
     for (size_t i = 0; i < actual.size(); ++i) {
       const double a = actual[i], b = ref[i];
+      if (!std::isfinite(a) || !std::isfinite(b)) {
+        diff = std::numeric_limits<double>::infinity();
+        continue;
+      }
       dot += a * b;
       sum_a += a * a;
       sum_b += b * b;

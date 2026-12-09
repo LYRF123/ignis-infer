@@ -13,6 +13,10 @@ std::string_view CpuRefBackend::name() const noexcept { return "cpu_ref"; }
 Device CpuRefBackend::device() const noexcept { return Device::cpu(); }
 Qwen4Ops* CpuRefBackend::qwen4_ops() noexcept { return qwen4_.get(); }
 
+std::unique_ptr<Backend> make_cpu_ref_backend() {
+  return std::make_unique<CpuRefBackend>();
+}
+
 std::unique_ptr<Backend> make_cpu_ref_backend(const CpuRefOptions& options) {
   return std::make_unique<CpuRefBackend>(options);
 }

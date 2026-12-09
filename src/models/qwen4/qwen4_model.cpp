@@ -36,7 +36,7 @@ TensorView heads(const TensorView& rows, int64_t offset, int64_t n, int64_t d, i
 
 Status delta(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen4DeltaNetWeights& w,
     const AttentionMetadata& meta, const TensorView& slots, const Qwen4StateStore& state, int32_t ordinal,
-    detail::Qwen4Scratch scratch, const TensorView& x, const TensorView& f) {
+    detail::Qwen4Scratch scratch, const TensorView& x, const TensorView& f, bool& mutated) {
   const int64_t t = meta.num_tokens, hk = c.linear_num_key_heads, hv = c.linear_num_value_heads;
   const int64_t dk = c.linear_key_head_dim, dv = c.linear_value_head_dim, vdim = c.linear_value_dim();
   const auto qkv_raw = scratch.tensor({t, c.linear_conv_dim()});
@@ -47,6 +47,7 @@ Status delta(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qw
   const auto o = scratch.tensor({t, hv, dv});
   const auto y = scratch.tensor({t, vdim});
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_qkv, {}, qkv_raw));
+  mutated = true;
   IGNIS_RETURN_IF_ERROR(ops.causal_conv_silu(qkv_raw, w.conv1d, 1, meta, slots, state.delta_conv(ordinal), qkv));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_z, {}, z));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.in_proj_b, {}, b));
@@ -63,7 +64,7 @@ Status delta(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qw
 Status qsa(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen4AttentionWeights& w,
     const RopeTables& rope, const AttentionMetadata& meta, const TensorView& slots, const TensorView& tail,
     PagedKvCache& kv, int32_t ordinal, detail::Qwen4Scratch scratch, const TensorView& x,
-    const TensorView& f, const Qwen4Trace& trace, int32_t layer) {
+    const TensorView& f, const Qwen4Trace& trace, int32_t layer, bool& mutated) {
   const int64_t t = meta.num_tokens, hq = c.num_attention_heads, d = c.head_dim, di = c.indexer_head_dim;
   const auto k = kv.k(ordinal), v = kv.v(ordinal), idx = kv.index_k(ordinal);
   const auto qg = scratch.tensor({t, 2 * hq * d});
@@ -81,6 +82,7 @@ Status qsa(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.q_proj, {}, qg));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.k_proj, {}, kr));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.v_proj, {}, vr));
+  mutated = true;
   IGNIS_RETURN_IF_ERROR(ops.qsa_prepare(qg, kr, vr, w.q_norm, w.k_norm, eps, rope.cos, rope.sin, meta, q, k, v));
   IGNIS_RETURN_IF_ERROR(backend.gemm(x, w.indexer.index_qk_proj, {}, iqk));
   IGNIS_RETURN_IF_ERROR(ops.indexer_prepare(iqk, w.indexer.q_layernorm, w.indexer.k_layernorm,
@@ -95,7 +97,8 @@ Status qsa(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen
 
 Status ple(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen4PleWeights& w,
     const AttentionMetadata& meta, const TensorView& slots, const TensorView& ids,
-    const TensorView& ctx, const TensorView& conv, detail::Qwen4Scratch scratch, const TensorView& X) {
+    const TensorView& ctx, const TensorView& conv, detail::Qwen4Scratch scratch, const TensorView& X,
+    bool& mutated) {
   const int64_t t = meta.num_tokens, width = c.hc_hidden_size();
   const auto rows = scratch.tensor({t, c.ngram_heads()}, DType::kI64);
   const auto emb = scratch.tensor({t, c.ple_embed_dim});
@@ -103,6 +106,7 @@ Status ple(Backend& backend, Qwen4Ops& ops, const Qwen4TextConfig& c, const Qwen
   const auto value = scratch.tensor({t, c.hidden_size});
   const auto work = scratch.tensor({t, 3 * width});
   const Fp8RowTableView table{w.table.shards, w.table.rows_per_shard, w.table.num_rows, w.table.dim, w.table.scale};
+  mutated = true;
   IGNIS_RETURN_IF_ERROR(ops.ple_embed(ids, meta, slots, ctx, c.eos_token_id, w.layer_multipliers,
                                      w.heads_vocab_sizes, w.heads_offsets, table, rows, emb));
   IGNIS_RETURN_IF_ERROR(backend.gemm(emb, w.key_proj, {}, key));
@@ -361,20 +365,19 @@ Status Qwen4Model::forward_impl(const ForwardBatch& batch, PagedKvCache& kv, Are
     const auto& layer = weights.layers[i];
     if (layer.ple) {
       const auto ordinal = *c.ple_index_for_layer(i);
-      txn.started = true;
       IGNIS_RETURN_IF_ERROR(ple(backend, ops, c, *layer.ple, meta, batch.state_slots,
-          batch.token_ids, state->ple_ctx(ordinal), state->ple_conv(ordinal), scratch, X));
+          batch.token_ids, state->ple_ctx(ordinal), state->ple_conv(ordinal), scratch, X, txn.started));
     }
     IGNIS_RETURN_IF_ERROR(hc_pre(layer.attn_hc));
-    txn.started = true;
     switch (layer.kind) {
       case Qwen4LayerKind::kLinearAttention:
         IGNIS_RETURN_IF_ERROR(delta(backend, ops, c, *layer.linear, meta, batch.state_slots,
-                                    *state, linear++, scratch, x, f));
+                                    *state, linear++, scratch, x, f, txn.started));
         break;
       case Qwen4LayerKind::kIndexedAttention:
         IGNIS_RETURN_IF_ERROR(qsa(backend, ops, c, *layer.attn, impl_->rope, meta, batch.state_slots,
-                                  state->index_tail(indexed), kv, indexed, scratch, x, f, trace, i));
+                                  state->index_tail(indexed), kv, indexed, scratch, x, f, trace, i,
+                                  txn.started));
         ++indexed;
         break;
     }

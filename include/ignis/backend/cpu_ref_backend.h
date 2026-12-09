@@ -16,9 +16,6 @@ class CpuRefBackend final : public Backend {
  public:
   explicit CpuRefBackend(const CpuRefOptions& options = {});
   ~CpuRefBackend() override;
-  Qwen4Ops* qwen4_ops() noexcept override;
-  Status gemm_block_fp8(const TensorView& a, const Fp8BlockWeightView& w,
-                        const TensorView& out) override;
   std::string_view name() const noexcept override;
   Device device() const noexcept override;
   Status embedding(const TensorView& ids, const TensorView& table, const TensorView& out) override;
@@ -40,11 +37,15 @@ class CpuRefBackend final : public Backend {
   Status sample(const TensorView& logits, std::span<const SamplingParams> params,
                         std::span<const uint64_t> steps, const TensorView& workspace,
                         const TensorView& out_ids) override;
+  Status gemm_block_fp8(const TensorView& a, const Fp8BlockWeightView& w,
+                        const TensorView& out) override;
+  Qwen4Ops* qwen4_ops() noexcept override;
  private:
   std::unique_ptr<detail::ThreadPool> pool_;
   std::unique_ptr<detail::CpuRefQwen4Ops> qwen4_;
 };
 
-std::unique_ptr<Backend> make_cpu_ref_backend(const CpuRefOptions& options = {});
+std::unique_ptr<Backend> make_cpu_ref_backend();
+std::unique_ptr<Backend> make_cpu_ref_backend(const CpuRefOptions& options);
 
 }  // namespace ignis

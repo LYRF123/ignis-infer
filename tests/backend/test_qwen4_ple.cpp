@@ -65,7 +65,8 @@ TEST(Qwen4Ple, ModelRejectsOutOfRangeMultiplier) {
   ASSERT_TRUE(overwrite_fixture_tensor(dir.path(), ".layer_multipliers", std::as_bytes(std::span(&value, 1))).ok());
   CpuRefBackend backend;
   const auto model = Qwen4Model::load_from_dir(dir.path(), backend, {16, 1, 16});
-  EXPECT_EQ(model.status().code(), StatusCode::kDataLoss);
+  ASSERT_EQ(model.status().code(), StatusCode::kDataLoss) << model.status();
+  EXPECT_NE(model.status().message().find("out of range"), std::string::npos) << model.status();
 }
 
 }  // namespace
