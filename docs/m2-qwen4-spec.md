@@ -1002,7 +1002,7 @@ class Qwen4Model final : public CausalLM {
      - `Qwen4RealGolden.ChunkedEqualsPrefillP1`
      - `ForwardNoAlloc.Qwen4PrefillChunkDecode`
      - `smoke.cli_generate_qwen4_real`
-7. **CLI 冒烟**：`ignis_cli --model $IGNIS_QWEN4_DIR --prompt "The capital of France is" --max-new-tokens 16 --threads 12 --print-ids`。记录 prefill_ms 和 decode tok/s，并用 `/usr/bin/time -v` 记录峰值 RSS。
+7. **CLI 冒烟**：`ignis_cli --model $IGNIS_QWEN4_DIR --prompt "The capital of France is" --max-new-tokens 16 --threads 12 --print-ids`。记录 prefill_ms 和 decode tok/s，并用 Python `resource.getrusage` 记录峰值 RSS。
 8. **回归**：重跑 M0 验收（`m0-acceptance`）和 M1 验收中的测试子集；检查 GLIBC/GLIBCXX 符号（M1 的逻辑，包含线程池引入的符号）。
 9. **报告**：写出 `build/linux-cpu-release/m2-report.json`，包括每项门槛的实测值、各阶段耗时、峰值内存与显存、R2 的数值（如果运行了）。
 

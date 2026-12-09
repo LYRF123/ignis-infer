@@ -93,6 +93,23 @@ timed() {
   return "$code"
 }
 
+timed_with_rss() {
+  local stage=$1
+  shift
+  timed "$stage" "$py" - "$golden/$stage-rss-kib.txt" "$@" <<'PY'
+from pathlib import Path
+import resource
+import subprocess
+import sys
+
+output, *command = sys.argv[1:]
+result = subprocess.run(command)
+peak_kib = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+Path(output).write_text(f"{peak_kib}\n")
+raise SystemExit(result.returncode if result.returncode >= 0 else 128 - result.returncode)
+PY
+}
+
 check_junit() {
   "$py" - "$@" <<'PY'
 import sys
@@ -144,17 +161,17 @@ cli="$release/bin/ignis_cli"
 timed selftest "$py" -m ignis_tools.qwen4_m2_golden selftest --model-dir "$golden/tiny"
 timed tiny "$py" -m ignis_tools.qwen4_m2_golden tiny --check-committed \
   --model-dir "$golden/tiny" --out "$repo_root/tests/data/qwen4"
-timed real /usr/bin/time -v -o "$golden/real-time.txt" "$py" -m ignis_tools.qwen4_m2_golden real \
+timed_with_rss real "$py" -m ignis_tools.qwen4_m2_golden real \
   --model-dir "$IGNIS_QWEN4_DIR" --tiny-model-dir "$golden/tiny" --out "$golden" --device cuda
 if [[ ${IGNIS_M2_STOCK:-0} == 1 ]]; then
-  if ! timed stock /usr/bin/time -v -o "$golden/stock-time.txt" "$py" -m ignis_tools.qwen4_m2_golden real-stock \
+  if ! timed_with_rss stock "$py" -m ignis_tools.qwen4_m2_golden real-stock \
       --model-dir "$IGNIS_QWEN4_DIR" --out "$golden" --device cuda; then
     printf 'Optional real-stock run failed. See its process status in the report.\n' >&2
   fi
 fi
 
 junit="$release/m2-acceptance.xml"
-timed acceptance /usr/bin/time -v -o "$golden/acceptance-time.txt" ctest --preset m2-acceptance \
+timed_with_rss acceptance ctest --preset m2-acceptance \
   --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$junit"
 check_junit "$junit" \
   Qwen4TinyHfGolden.ExactAndStock Qwen4TinyHfGolden.GreedyContinuation \
@@ -162,7 +179,7 @@ check_junit "$junit" \
   Qwen4RealGolden.TeacherForcedDecode Qwen4RealGolden.GreedyContinuation Qwen4RealGolden.ChunkedEqualsPrefillP1 \
   ForwardNoAlloc.Qwen4PrefillChunkDecode smoke.cli_generate_qwen4_real
 
-timed cli /usr/bin/time -v -o "$golden/cli-time.txt" "$cli" --model "$IGNIS_QWEN4_DIR" \
+timed_with_rss cli "$cli" --model "$IGNIS_QWEN4_DIR" \
   --prompt 'The capital of France is' --max-new-tokens 16 --threads "$IGNIS_M2_THREADS" --print-ids \
   >"$golden/cli.out" 2>"$golden/cli.err"
 cat "$golden/cli.out" "$golden/cli.err"
@@ -219,11 +236,9 @@ stages = {}
 for line in (temporary / "timings.tsv").read_text().splitlines():
     name, seconds, code = line.split("\t")
     stages[name] = {"seconds": int(seconds), "exit_code": int(code)}
-    time = temporary / f"{name}-time.txt"
-    if time.is_file():
-        match = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", time.read_text())
-        if match:
-            stages[name]["peak_rss_kib"] = int(match.group(1))
+    rss = temporary / f"{name}-rss-kib.txt"
+    if rss.is_file():
+        stages[name]["peak_rss_kib"] = int(rss.read_text())
 provenance = json.loads((temporary / "real_hf_golden.json").read_text())
 if "cuda_peak_allocated_bytes" in provenance:
     stages["real"]["cuda_peak_allocated_bytes"] = provenance["cuda_peak_allocated_bytes"]
