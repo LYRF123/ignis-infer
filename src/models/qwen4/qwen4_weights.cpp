@@ -323,6 +323,21 @@ Result<Qwen4Weights> Qwen4Weights::bind(const Qwen4Config& cfg,
                                       tensor->shape().to_string()));
     }
     if (!spec.i64_values.empty()) {
+      if (name.ends_with(".layer_multipliers")) {
+        const auto* values = tensor->data_as<int64_t>();
+        for (int64_t j = 0; j < tensor->dim(0); ++j) {
+          if (values[j] <= 0 || values[j] > INT64_MAX / t.vocab_size) {
+            return data_loss(str_cat(name, "[", j, "]: Qwen4 PLE multiplier out of range"));
+          }
+        }
+      } else if (name.ends_with(".ngram_heads_vocab_sizes")) {
+        const auto* values = tensor->data_as<int64_t>();
+        for (int64_t j = 0; j < tensor->dim(0); ++j) {
+          if (values[j] <= 0) {
+            return data_loss(str_cat(name, "[", j, "]: nonpositive Qwen4 PLE hash modulus"));
+          }
+        }
+      }
       IGNIS_RETURN_IF_ERROR(detail::verify_ple_buffer(name, *tensor, spec.i64_values));
     }
     view = *tensor;

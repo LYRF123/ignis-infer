@@ -30,5 +30,24 @@ TEST(PagedKvCache, LayoutExhaustionAndLifo) {
   EXPECT_EQ(cache.free_block(3).code(), StatusCode::kInvalidArgument);
 }
 
+TEST(PagedKvCache, IndexRegionAppendsWithoutMovingKv) {
+  auto& alloc = CpuAllocator::global();
+  auto unindexed = PagedKvCache::create(alloc, {2, 3, 8, 2, 6}).value();
+  KvCacheConfig cfg{2, 3, 8, 2, 6, DType::kF32, 7, 4};
+  auto indexed = PagedKvCache::create(alloc, cfg).value();
+  EXPECT_EQ(indexed.index_k(0).shape(), (Shape{3, 2, 7}));
+  EXPECT_FALSE(unindexed.index_k(0).defined());
+  EXPECT_EQ(indexed.bytes(), unindexed.bytes() + 2 * 3 * 2 * 7 * sizeof(float));
+  EXPECT_EQ(indexed.v(1).data_as<float>() - indexed.k(0).data_as<float>(),
+            unindexed.v(1).data_as<float>() - unindexed.k(0).data_as<float>());
+  EXPECT_EQ(indexed.index_k(0).data_as<float>() - indexed.k(0).data_as<float>(),
+            static_cast<ptrdiff_t>(unindexed.bytes() / sizeof(float)));
+  EXPECT_EQ(indexed.index_k(1).data_as<float>() - indexed.index_k(0).data_as<float>(), 42);
+  cfg.block_size = 6;
+  EXPECT_EQ(PagedKvCache::create(alloc, cfg).status().code(), StatusCode::kInvalidArgument);
+  cfg.index_dim = 0;
+  EXPECT_EQ(PagedKvCache::create(alloc, cfg).status().code(), StatusCode::kInvalidArgument);
+}
+
 }  // namespace
 }  // namespace ignis::test

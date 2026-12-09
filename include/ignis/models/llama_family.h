@@ -13,7 +13,7 @@ class LlamaFamilyModel final : public CausalLM {
       const RuntimeLimits& limits, Allocator& alloc = CpuAllocator::global());
   static Result<std::unique_ptr<LlamaFamilyModel>> load_from_dir(
       const std::filesystem::path& dir, Backend& backend, const RuntimeLimits& limits);
-  KvCacheConfig kv_cache_config(int32_t num_blocks, int32_t block_size) const noexcept;
+  KvCacheConfig kv_cache_config(int32_t num_blocks, int32_t block_size) const noexcept override;
   ~LlamaFamilyModel() override;
   const ModelConfig& config() const noexcept override;
   const RuntimeLimits& limits() const noexcept override;

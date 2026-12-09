@@ -18,4 +18,7 @@ struct RopeTables { Buffer storage; TensorView cos, sin; };   // F32 [max_seq_le
 Result<RopeTables> build_rope_tables(const ModelConfig& cfg, int32_t max_seq_len, Allocator& alloc);
 //  angle = float(pos) * inv[i] (fp32);  cos = std::cos(angle), sin = std::sin(angle) (float overloads)
 
+Result<RopeTables> build_partial_rope_tables(double theta, int64_t rotary_dim,
+                                            int32_t max_seq_len, Allocator& alloc);
+
 }  // namespace ignis

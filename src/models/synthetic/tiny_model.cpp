@@ -81,6 +81,7 @@ json build_synthetic_tokenizer(bool qwen4) {
 }  // namespace detail
 
 Status write_tiny_model(const std::filesystem::path& dir, const TinyModelOptions& opts) {
+  if (opts.arch == TinyArch::kQwen4) return write_tiny_qwen4_model(dir, {opts.seed});
   if (opts.weight_dtype != DType::kF32 && opts.weight_dtype != DType::kBF16 &&
       opts.weight_dtype != DType::kF16) return unimplemented("tiny weight dtype");
   const bool llama = opts.arch == TinyArch::kLlama;

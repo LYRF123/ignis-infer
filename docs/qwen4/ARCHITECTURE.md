@@ -89,7 +89,8 @@ feeds the LM head directly. [Modeling L76–101][norm], [L1491–1519][hc], [L15
 
 **Gated DeltaNet.** Apply width-four causal depthwise convolution and SiLU to the fused qkv
 projection, producing slices of 2048, 2048, and 4096. Store the last three preactivation
-samples per convolution channel. Each pair of value heads shares one q/k head. Normalize
+samples per convolution channel. HF keeps four samples and the oldest does not
+contribute to the next convolution (D8). Each pair of value heads shares one q/k head. Normalize
 q and k with `rsqrt(sum(x²) + 1e-6)`, and multiply q by `1 / sqrt(128)`.
 Set `β = sigmoid(W_b x)` and `g = -exp(A_log) · softplus(W_a x + dt_bias)`.
 For each value head, start with an FP32 128 × 128 zero state S and update
@@ -100,7 +101,8 @@ before the output projection. [Modeling L111–120][gate-norm], [L385–458][del
 **Indexed attention.** Split each 512-wide query projection slice into a 256-wide query
 and sigmoid gate. Apply RMSNorm1p and RoPE to queries and keys. For plain text, the
 three mRoPE position IDs coincide. Rotate the first 64 dimensions by pairing i with
-i+32 at inverse frequencies `theta^(-2i/64)`. Scale attention by 1/16, share each KV head
+i+32 at inverse frequencies `theta^(-2i/64)`. Compute the inverse frequencies, angles,
+sine and cosine in FP32 using rotary width 64. Scale attention by 1/16, share each KV head
 among eight query heads, and multiply attention output by its gate before W_o.
 The indexer projects four 128-wide queries and one 128-wide key per token.
 Normalize and rotate queries at position p. Average four pre-normalization keys in
@@ -108,12 +110,18 @@ group j, normalize the average, and rotate it at position 4j. Score completed gr
 with `sum_h relu(q[p,h] · K[j]) / sqrt(128)`. At p select up to 512 of the
 `floor((p+1)/4)` completed groups and include any uncovered tail tokens. Ignis resolves
 equal scores by smaller group number. At sequence lengths up to 2051 every group is
-selected and the result is dense causal attention. The cache retains all KV vectors and
-a compressed key per completed group. [Modeling L1104–1244][qsa-compress],
+selected and the result is dense causal attention. For p ≥ 2051, a query with
+p ≡ 3 (mod 4) has an empty tail. Its own group can compete for selection, and the
+current token is absent from attention if the group falls outside the budget (T4).
+ReLU produces ties, including exact zero scores. Both Ignis and the M2 HF golden
+use descending score and ascending group number for tie-breaking (T5).
+The cache retains all KV vectors and a compressed key per completed group. [Modeling L1104–1244][qsa-compress],
 [L1292–1359][indexer], [L1399–1488][qsa]
 
-**MoE.** Compute FP32 softmax of router logits, select the top eight experts, and divide their
-weights by the selected sum. A routed expert outputs `down(silu(gate(x)) · up(x))`.
+**MoE.** HF computes router logits in the model dtype, performs softmax in FP32,
+selects the top eight experts, divides their weights by the selected sum, and casts them
+to the model dtype. Ignis stores logits in F32, uses double for softmax and normalization,
+and breaks ties by smaller expert ID. Combine routed outputs in ascending expert ID. A routed expert outputs `down(silu(gate(x)) · up(x))`.
 Sum the weighted routed outputs and add the shared output multiplied by
 `sigmoid(shared_expert_gate(x))`. A routed weight is
 `fp8(q[n,k]) · scale_inv[n / 128, k / 128]` with integer division. The deployment
@@ -121,19 +129,25 @@ path dynamically quantizes activations in 128-wide groups. The CPU reference can
 use the exact dequantized weight. [Modeling L707–747][moe], [finegrained_fp8 L286–302][fp8-moe]
 
 **PLE.** For the current token and up to two predecessors, pad at the left edge with
-the text config EOS (248044). A previously seen EOS token masks itself and all earlier
-tokens in the window to EOS, while a current-position EOS token still retains its predecessors. XOR the products `token_i · multiplier_i` for each order (2 or 3),
+the text config EOS (248044). Use the previous raw ID for the first predecessor.
+Use EOS for the second predecessor if the previous raw ID was EOS. Otherwise use
+the second raw ID. The current token retains its predecessors even when it is EOS.
+The cache stores exactly two raw IDs initialized to EOS (D2).
+XOR the products `token_i · multiplier_i` for each order (2 or 3),
 compute the remainder modulo each head's prime, and add its prefix-sum offset.
 Concatenate the 16 gathered BF16-rounded rows `bf16(fp8(row) · weight_scale)`.
 Project the 2048-vector into key and value. Normalize keys and residual queries
 per stream, compute their inner product divided by sqrt(2048), and apply
 `sign(γ) · sqrt(max(abs(γ), 1e-6))` followed by sigmoid to gate the value for each
 stream. Add a SiLU depthwise convolution of normalized gated values, with width 4,
-dilation 3, and a state containing nine prior steps across 8192 channels.
+dilation 3, and a state containing nine prior steps across 8192 channels. The
+ring stores the output of `norm_conv`. Apply SiLU after the convolution and add
+the original gated value (T3). At exactly zero similarity the sigmoid gate is 0.5.
 [Modeling L796–991][ple], [finegrained_fp8 L449–470][fp8-embedding]
 
 PLE multipliers are odd SplitMix64 values bounded so token products fit in I64.
-The base seed is `seed + 10007 · ple_index`. The input advances by gamma
+Ignis checks the positive multiplier bound and primes when loading and uses
+unsigned 64-bit multiplication, XOR, and remainder (T2). The base seed is `seed + 10007 · ple_index`. The input advances by gamma
 for each component, and SplitMix64 itself adds gamma again. For this checkpoint the
 three multipliers are [23703573157769, 20109073645365, 8052911324071].
 The 16 head primes in numeric order are 10000019, 10000079, 10000103, 10000121,
@@ -141,6 +155,43 @@ The 16 head primes in numeric order are 10000019, 10000079, 10000103, 10000121,
 10000261, 10000271, 10000303, and 10000339. Their offsets are exclusive prefix sums.
 Their sum 160003086 pads to 160003584, split evenly into 128 shards of 1250028 rows.
 [Modeling L751–834][ple-constants], [checkpoint shard headers][index]
+
+### Normalization and precision
+
+The indexer's `q_layernorm` and `k_layernorm` names refer to RMSNorm1p. DeltaNet's
+output uses plain-weight gated RMSNorm (T1).
+
+| Operation | Stock HF precision | M2 reference |
+| --- | --- | --- |
+| RMSNorm1p and gated RMSNorm | FP32 islands in both BF16 and FP64 models | HF exact64 uses FP64. Ignis accumulates statistics in double and stores F32 results. |
+| Delta recurrence and `A_log` expression | FP32 islands in both model dtypes | HF exact64 uses FP64. Ignis stores F32 recurrence state and uses double for the update. |
+| Router and eager attention softmax | FP32, with output cast to model dtype | HF exact64 and Ignis use double. |
+| Indexer mean and dot products | FP32, including with FP64 input | HF exact64 uses FP64. Ignis stores group means and per-head dots in F32 and ranks F32 scores. |
+| RoPE | FP32 angles and trigonometry | FP32 in both references. |
+| PLE lookup | BF16-rounded FP8 times scale in BF16 deployment | The golden loader and Ignis round the row to BF16. |
+| Routed expert dequantization | Deployment kernels dynamically quantize activations | HF exact64 and Ignis multiply FP8 values by their F32 scales in double. |
+| LM head | Model dtype, which is BF16 in deployment | HF exact64 produces FP64. Ignis accumulates in double and emits F32. |
+
+### Hybrid state
+
+Qwen4 keeps fixed-size state per sequence and a paged attention cache. A sequence
+slot maintains 30 F32 DeltaNet matrices, 30 width-three DeltaNet convolution rings,
+the two raw PLE IDs and its nine-step convolution ring, and one four-token indexer
+tail per QSA layer. The fixed footprint is 66,179,080 bytes per sequence for the
+real checkpoint. The cache stores all token K/V pairs for the ten QSA layers
+and appends group-compressed keys, bringing the total to 42,240 bytes per token.
+A compressed key becomes readable when the final token in its group has valid KV.
+
+See [the M2 implementation specification](../m2-qwen4-spec.md) for rounding
+points, state transaction rules, and H100 golden acceptance.
+
+The pinned Transformers revision requires Python 3.11 or newer. The M2 setup
+script creates a separate venv with PyTorch 2.6.0+cu124. Set
+`IGNIS_M2_BASE_PY` if the Python 3.11 interpreter is outside the default
+H100 paths. The existing M1 py310 environment is independent. The setup installs
+the pinned Transformers package separately because its base dependencies now
+include `kernels`, which the exact64 run excludes.
+[Transformers package metadata](https://github.com/huggingface/transformers/blob/cff9901bbfb566efe5ff4aee9953f4ae8ce5e8a9/setup.py)
 
 ## Tokenizer
 

@@ -87,6 +87,7 @@ Result<CliOptions> parse_args(std::span<const std::string_view> argv) {
       if (value == "llama") opts.synthetic = TinyArch::kLlama;
       else if (value == "qwen2") opts.synthetic = TinyArch::kQwen2;
       else if (value == "qwen3") opts.synthetic = TinyArch::kQwen3;
+      else if (value == "qwen4") opts.synthetic = TinyArch::kQwen4;
       else valid = false;
     } else if (key == "--prompt") {
       opts.prompt = std::string(value);
@@ -106,6 +107,8 @@ Result<CliOptions> parse_args(std::span<const std::string_view> argv) {
       valid = parse_int(value, opts.limits.max_seq_len) && opts.limits.max_seq_len > 0;
     } else if (key == "--max-num-tokens") {
       valid = parse_int(value, opts.limits.max_num_tokens) && opts.limits.max_num_tokens > 0;
+    } else if (key == "--threads") {
+      valid = parse_int(value, opts.threads) && opts.threads > 0;
     } else if (key == "--block-size") {
       valid = parse_int(value, opts.block_size) && opts.block_size > 0;
     } else if (key == "--add-special-tokens") {

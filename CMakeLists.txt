@@ -72,7 +72,11 @@ ignis_add_library(ignis_backend
           src/backend/cpu_ref/embedding.cpp src/backend/cpu_ref/rmsnorm.cpp
           src/backend/cpu_ref/rope_kv.cpp src/backend/cpu_ref/attention.cpp
           src/backend/cpu_ref/gemm.cpp src/backend/cpu_ref/activation.cpp
-          src/backend/cpu_ref/sample.cpp
+          src/backend/cpu_ref/sample.cpp src/backend/cpu_ref/thread_pool.cpp
+          src/backend/cpu_ref/gemm_block_fp8.cpp src/backend/cpu_ref/qwen4/qwen4_ops_cpu.cpp
+          src/backend/cpu_ref/qwen4/hyper_connection.cpp src/backend/cpu_ref/qwen4/ple.cpp
+          src/backend/cpu_ref/qwen4/causal_conv.cpp src/backend/cpu_ref/qwen4/gated_delta.cpp
+          src/backend/cpu_ref/qwen4/qsa.cpp src/backend/cpu_ref/qwen4/moe.cpp
   PUBLIC_DEPS ignis_core)
 
 ignis_add_library(ignis_loader
@@ -95,7 +99,10 @@ ignis_add_library(ignis_tokenizer
 ignis_add_library(ignis_models
   SOURCES src/models/llama_family/rope.cpp src/models/llama_family/llama_weights.cpp
           src/models/llama_family/forward_plan.cpp src/models/llama_family/llama_family.cpp
-  PUBLIC_DEPS ignis_core ignis_backend ignis_loader)
+          src/models/qwen4/forward_plan.cpp src/models/qwen4/qwen4_state.cpp
+          src/models/qwen4/qwen4_model.cpp src/models/model_factory.cpp
+  PUBLIC_DEPS ignis_core ignis_backend ignis_loader
+  PRIVATE_DEPS ignis::nlohmann_json)
 
 ignis_add_library(ignis_runtime
   SOURCES src/runtime/generator.cpp

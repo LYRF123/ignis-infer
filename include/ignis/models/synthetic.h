@@ -6,7 +6,7 @@
 namespace ignis {
 
 // synthetic.h
-enum class TinyArch : uint8_t { kLlama, kQwen2, kQwen3 };
+enum class TinyArch : uint8_t { kLlama, kQwen2, kQwen3, kQwen4 };
 struct TinyModelOptions { TinyArch arch = TinyArch::kQwen2; DType weight_dtype = DType::kF32;
                           uint64_t seed = 0x1915; bool sharded = false; };
 // Writes config.json, model.safetensors (or 2 shards + model.safetensors.index.json), tokenizer.json.
@@ -19,7 +19,10 @@ Status write_tiny_model(const std::filesystem::path& dir, const TinyModelOptions
 // Tokenizer: 256 byte tokens (id = byte), ≥16 merges (ids 256..), QWEN2 pattern, normalizer null,
 //            added special "<|endoftext|>" id 319 = eos_token_id.
 
-struct TinyQwen4Options { uint64_t seed = 0x1915; };
+struct TinyQwen4Options {
+  uint64_t seed = 0x1915;
+  int32_t linear_conv_kernel_dim = 4;
+};
 // Writes the three-shard FP8 checkpoint, index, config, and compatible tokenizer.
 Status write_tiny_qwen4_model(const std::filesystem::path& dir, const TinyQwen4Options& opts = {});
 

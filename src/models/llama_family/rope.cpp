@@ -14,8 +14,7 @@ std::vector<float> compute_inv_freq(const ModelConfig& cfg) {
   return result;
 }
 
-Result<RopeTables> build_rope_tables(const ModelConfig& cfg, int32_t max_seq_len, Allocator& alloc) {
-  IGNIS_RETURN_IF_ERROR(cfg.validate());
+static Result<RopeTables> build_tables(const ModelConfig& cfg, int32_t max_seq_len, Allocator& alloc) {
   if (alloc.device() != Device::cpu()) return unimplemented("RoPE tables require CPU allocation");
   if (max_seq_len <= 0 || max_seq_len > cfg.max_position_embeddings) {
     return invalid_argument("invalid RoPE table length");
@@ -43,6 +42,24 @@ Result<RopeTables> build_rope_tables(const ModelConfig& cfg, int32_t max_seq_len
     }
   }
   return tables;
+}
+
+Result<RopeTables> build_rope_tables(const ModelConfig& cfg, int32_t max_seq_len, Allocator& alloc) {
+  IGNIS_RETURN_IF_ERROR(cfg.validate());
+  return build_tables(cfg, max_seq_len, alloc);
+}
+
+Result<RopeTables> build_partial_rope_tables(double theta, int64_t rotary_dim,
+                                            int32_t max_seq_len, Allocator& alloc) {
+  if (rotary_dim <= 0 || rotary_dim > INT32_MAX || rotary_dim % 2 ||
+      !std::isfinite(static_cast<float>(theta)) || theta <= 0) {
+    return invalid_argument("invalid partial RoPE dimensions or theta");
+  }
+  ModelConfig cfg;
+  cfg.head_dim = rotary_dim;
+  cfg.rope.theta = theta;
+  cfg.max_position_embeddings = max_seq_len;
+  return build_tables(cfg, max_seq_len, alloc);
 }
 
 }  // namespace ignis

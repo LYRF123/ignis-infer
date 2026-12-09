@@ -4,11 +4,14 @@
 #include <cstdlib>
 #include <iostream>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sched.h>
+#endif
 
 #include <nlohmann/json.hpp>
 
 #include "ignis/backend/cpu_ref_backend.h"
-#include "ignis/models/llama_family.h"
+#include "ignis/models/model_factory.h"
 #include "ignis/models/qwen4_weights.h"
 #include "ignis/models/tokenizer.h"
 
@@ -75,6 +78,15 @@ Status inspect(InspectOptions options) {
   return std::cout ? Status() : io_error("could not write inspection JSON");
 }
 
+int32_t default_threads() {
+#if defined(__linux__)
+  cpu_set_t cpus;
+  CPU_ZERO(&cpus);
+  if (::sched_getaffinity(0, sizeof(cpus), &cpus) == 0) return std::clamp(CPU_COUNT(&cpus), 1, 16);
+#endif
+  return static_cast<int32_t>(std::clamp(::sysconf(_SC_NPROCESSORS_ONLN), 1L, 16L));
+}
+
 Status run(CliOptions options) {
   Temporary temporary;
   if (options.synthetic) {
@@ -86,8 +98,8 @@ Status run(CliOptions options) {
     options.model_dir = options.synthetic_dir;
     options.limits.max_seq_len = std::min(options.limits.max_seq_len, int32_t{256});
   }
-  auto backend = make_cpu_ref_backend();
-  IGNIS_ASSIGN_OR_RETURN(auto model, LlamaFamilyModel::load_from_dir(options.model_dir, *backend, options.limits));
+  auto backend = make_cpu_ref_backend({options.threads ? options.threads : default_threads()});
+  IGNIS_ASSIGN_OR_RETURN(auto model, load_causal_lm(options.model_dir, *backend, options.limits));
   IGNIS_ASSIGN_OR_RETURN(auto tokenizer, Tokenizer::from_model_dir(options.model_dir));
   if (options.prompt) {
     IGNIS_ASSIGN_OR_RETURN(options.prompt_ids, tokenizer.encode(*options.prompt, options.add_special_tokens));

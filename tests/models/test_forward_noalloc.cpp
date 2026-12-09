@@ -1,13 +1,15 @@
+#include <atomic>
 #include <cstdlib>
 #include <new>
 
+#include "backend/cpu_ref/thread_pool.h"
 #include "ignis/backend/cpu_ref_backend.h"
 #include "support/tiny_fixtures.h"
 
 namespace {
 
-bool count_allocations = false;
-size_t allocations = 0;
+std::atomic<bool> count_allocations{false};
+std::atomic<size_t> allocations{0};
 
 [[gnu::noinline]] void* allocate(size_t size, size_t alignment) noexcept {
   if (count_allocations) ++allocations;
@@ -77,10 +79,50 @@ TEST(ForwardNoAlloc, PrefillAndDecodeEveryArchitecture) {
       const auto status = model->forward(batch, cache, arena, logits);
       count_allocations = false;
       ASSERT_TRUE(status.ok()) << status;
-      EXPECT_EQ(allocations, 0u);
+      EXPECT_EQ(allocations.load(), 0u);
       EXPECT_EQ(arena.used(), 0u);
     }
   }
+}
+
+TEST(ForwardNoAlloc, Qwen4PrefillChunkDecode) {
+  ScopedTempDir dir;
+  ASSERT_TRUE(write_tiny_qwen4_model(dir.path()).ok());
+  const auto ids = qwen4_prompt(17);
+  for (const auto threads : {1, 4}) {
+    CpuRefBackend backend({threads});
+    auto model = Qwen4Model::load_from_dir(dir.path(), backend, {13, 1, 17}).value();
+    auto run = Qwen4Run::create(*model, 5, 1, 4).value();
+    int32_t offset = 0;
+    for (const auto count : {13, 3, 1}) {
+      const auto last = count - 1;
+      SingleBatch storage{std::span<const int32_t>(ids).subspan(offset, count), offset, run.pages,
+                          4, {&last, 1}};
+      auto batch = storage.view(run.state.get(), &run.slot);
+      float output[320]{};
+      const auto logits = view(output, {1, 320});
+      allocations = 0;
+      count_allocations = true;
+      const auto status = model->forward(batch, run.cache, run.arena, logits);
+      count_allocations = false;
+      ASSERT_TRUE(status.ok()) << status;
+      EXPECT_EQ(allocations.load(), 0u);
+      EXPECT_EQ(run.arena.used(), 0u);
+      offset += count;
+    }
+  }
+}
+
+TEST(ThreadPool, DispatchDoesNotAllocate) {
+  detail::ThreadPool pool(4);
+  std::atomic<int64_t> visits{0};
+  allocations = 0;
+  count_allocations = true;
+  const auto result = pool.parallel_for(100, [&](int64_t first, int64_t last) { visits += last - first; });
+  count_allocations = false;
+  EXPECT_TRUE(result.ok());
+  EXPECT_EQ(visits.load(), 100);
+  EXPECT_EQ(allocations.load(), 0u);
 }
 
 }  // namespace

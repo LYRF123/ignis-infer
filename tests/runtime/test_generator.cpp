@@ -1,3 +1,5 @@
+#include <fstream>
+
 #include "ignis/backend/cpu_ref_backend.h"
 #include "ignis/runtime/generator.h"
 #include "support/tiny_fixtures.h"
@@ -81,6 +83,39 @@ TEST(Generator, EndReasonsAndInputErrors) {
   EXPECT_EQ(generator.generate(ids, options)->finish_reason, "eos");
   options.max_new_tokens = 0;
   EXPECT_EQ(generator.generate(ids, options)->finish_reason, "length");
+}
+
+TEST(Generator, HybridGreedySamplingAndReuse) {
+  ScopedTempDir dir;
+  ASSERT_TRUE(write_tiny_qwen4_model(dir.path()).ok());
+  {
+    std::ofstream generation(dir.path() / "generation_config.json");
+    generation << R"({"eos_token_id":[318,319]})";
+    ASSERT_TRUE(generation.good());
+  }
+  CpuRefBackend backend({4});
+  auto full = Qwen4Model::load_from_dir(dir.path(), backend, {24, 1, 32}).value();
+  auto chunked = Qwen4Model::load_from_dir(dir.path(), backend, {5, 1, 32}).value();
+  EXPECT_EQ(full->config().eos_token_ids, (std::vector<int32_t>{318, 319}));
+  EXPECT_EQ(full->qwen4_config().text.eos_token_id, 319);
+  EXPECT_EQ(Generator::create(*full, backend, 6).status().code(), StatusCode::kInvalidArgument);
+  auto a = Generator::create(*full, backend, 4).value(), b = Generator::create(*chunked, backend, 4).value();
+  const auto prompt = qwen4_prompt(17);
+  GenerationOptions options;
+  options.max_new_tokens = 7;
+  options.stop_on_eos = false;
+  for (const auto temp : {0.f, 0.85f}) {
+    options.sampling = {temp, 11, 0.8f, 13579};
+    const auto expected = a.generate(prompt, options);
+    const auto generated = b.generate(prompt, options);
+    const auto repeated = b.generate(prompt, options);
+    ASSERT_TRUE(expected.ok()) << expected.status();
+    ASSERT_TRUE(generated.ok()) << generated.status();
+    ASSERT_TRUE(repeated.ok()) << repeated.status();
+    EXPECT_EQ(expected->output_ids, generated->output_ids);
+    EXPECT_EQ(expected->output_ids, repeated->output_ids);
+    EXPECT_EQ(generated->finish_reason, "length");
+  }
 }
 
 }  // namespace
