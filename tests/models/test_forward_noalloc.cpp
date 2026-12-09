@@ -96,7 +96,8 @@ TEST(ForwardNoAlloc, Qwen4PrefillChunkDecode) {
     int32_t offset = 0;
     for (const auto count : {13, 3, 1}) {
       const auto last = count - 1;
-      SingleBatch storage(std::span(ids).subspan(offset, count), offset, run.pages, 4, {&last, 1});
+      SingleBatch storage{std::span<const int32_t>(ids).subspan(offset, count), offset, run.pages,
+                          4, {&last, 1}};
       auto batch = storage.view(run.state.get(), &run.slot);
       float output[320]{};
       const auto logits = view(output, {1, 320});

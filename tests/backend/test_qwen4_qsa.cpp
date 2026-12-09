@@ -44,7 +44,7 @@ TEST(Qwen4Qsa, GroupMeanThenNormAtGroupStartAcrossChunks) {
   float q_norm[2]{}, k_norm[] = {0, 1}, tail[4 * 2]{}, iq[8]{}, cache[2]{};
   float cos[] = {0, 1, 1, 1}, sin[] = {1, 0, 0, 0};
   const auto execute = [&](int32_t pos, int32_t n) {
-    SingleBatch batch(std::span(ids).subspan(pos, n), pos, blocks, 4, {});
+    SingleBatch batch{std::span<const int32_t>(ids).subspan(pos, n), pos, blocks, 4, {}};
     return ops.indexer_prepare(view(iqk + pos * 4, {n, 4}), view(q_norm, {2}), view(k_norm, {2}),
         1e-6f, view(cos, {4, 1}), view(sin, {4, 1}), batch.view().attn, view(&slot, {1}),
         view(tail, {1, 4, 2}), view(iq + pos * 2, {n, 1, 2}), view(cache, {1, 1, 2}));

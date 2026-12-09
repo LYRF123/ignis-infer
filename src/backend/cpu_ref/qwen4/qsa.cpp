@@ -196,7 +196,7 @@ Status CpuRefQwen4Ops::indexer_select(const TensorView& iq, const TensorView& ca
             scores[g] = {score / scale, static_cast<int32_t>(g)};
           }
           std::partial_sort(scores, scores + keep, scores + groups, better);
-          std::sort(scores, scores + keep, [](Score a, Score b) { return a.group < b.group; });
+          std::sort(scores, scores + keep, [](Score x, Score y) { return x.group < y.group; });
           for (int64_t g = 0; g < keep; ++g) {
             for (int32_t j = 0; j < group; ++j) out[n++] = scores[g].group * group + j;
           }

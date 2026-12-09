@@ -66,10 +66,10 @@ TEST(Qwen4State, WrongContextAndOwnerLeaveStateAndKvUnchanged) {
   const auto cache = qwen4_cache_bytes(run.cache);
   float logits[320]{};
   last = 0;
-  SingleBatch bad(std::span(prompt).last(1), 7, run.pages, 16, {&last, 1});
+  SingleBatch bad{std::span<const int32_t>(prompt).last(1), 7, run.pages, 16, {&last, 1}};
   EXPECT_EQ(model->forward(bad.view(&state, &run.slot), run.cache, run.arena, view(logits, {1, 320})).code(),
             StatusCode::kFailedPrecondition);
-  SingleBatch good(std::span(prompt).last(1), 8, run.pages, 16, {&last, 1});
+  SingleBatch good{std::span<const int32_t>(prompt).last(1), 8, run.pages, 16, {&last, 1}};
   EXPECT_EQ(model->forward(good.view(other_run.state.get(), &other_run.slot), run.cache, run.arena,
                            view(logits, {1, 320})).code(), StatusCode::kInvalidArgument);
   EXPECT_EQ(before, qwen4_state_bytes(cfg, state));

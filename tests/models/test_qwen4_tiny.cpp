@@ -26,7 +26,9 @@ ChunkResult run_chunks(Qwen4Model& model, std::span<const int32_t> ids, std::spa
     offset += count;
     EXPECT_EQ(run.arena.used(), 0u);
   }
-  if (chunks.size() == 1) EXPECT_EQ(run.arena.high_water(), model.arena_bytes());
+  if (chunks.size() == 1) {
+    EXPECT_EQ(run.arena.high_water(), model.arena_bytes());
+  }
   result.state = qwen4_state_bytes(model.qwen4_config().text, static_cast<const Qwen4StateStore&>(*run.state));
   return result;
 }
