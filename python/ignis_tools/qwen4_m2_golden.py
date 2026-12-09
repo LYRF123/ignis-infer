@@ -82,8 +82,11 @@ def observe(model, output, prefix, streams=False, selections=False, sparse_start
         peak = torch.zeros_like(gaps)
         if eligible.shape[-1] > k:
             tops = eligible[sparse_start:].topk(k + 1, dim=-1).values
-            gaps[sparse_start:] = tops[:, k - 1] - tops[:, k]
-            peak[sparse_start:] = tops[:, 0].abs()
+            runner_up = tops[:, k]
+            # With fewer than k + 1 eligible groups, no group competes at the cutoff.
+            gaps[sparse_start:] = torch.where(torch.isneginf(runner_up), math.inf, tops[:, k - 1] - runner_up)
+            best = tops[:, 0]
+            peak[sparse_start:] = best.masked_fill(torch.isneginf(best), 0).abs()
         normalized = selection[0, sparse_start:].masked_fill(selection[0, sparse_start:] < 0,
                                                              torch.iinfo(torch.int32).max)
         normalized = normalized.sort(dim=-1).values
@@ -202,7 +205,9 @@ def prompts(directory):
     def encode(text):
         return tokenizer.encode(text, add_special_tokens=False).ids
 
-    template_file = directory / "chat_template.jinja"
+    template_file = directory / "tokenizer-compat" / "chat_template.jinja"
+    if not template_file.is_file():
+        template_file = directory / "chat_template.jinja"
     if template_file.is_file():
         template = template_file.read_text()
     else:
@@ -234,11 +239,12 @@ def real(args, environment):
     selftest(args.tiny_model_dir)
     if args.device == "cuda" and torch.cuda.mem_get_info()[0] < 60 * 1024 ** 3:
         raise RuntimeError("Real exact64 golden requires at least 60 GiB free CUDA memory")
+    prompt_cases = prompts(args.model_dir)
     answers = {}
     manifest = {}
     with apply_exact64(), torch.inference_mode():
         model = load_checkpoint(args.model_dir, args.device)
-        for number, (text, ids) in enumerate(prompts(args.model_dir), 1):
+        for number, (text, ids) in enumerate(prompt_cases, 1):
             prefix = f"p{number}_"
             manifest[f"p{number}"] = {"text": text, "ids": ids}
             answers[prefix + "ids"] = torch.tensor(ids, dtype=torch.int32)
