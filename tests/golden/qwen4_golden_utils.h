@@ -80,7 +80,8 @@ struct TraceComparison {
       difference += d * d;
       norm += double(values[i]) * values[i];
     }
-    const auto relative = norm ? std::sqrt(difference / norm) : std::sqrt(difference);
+    const auto measured = norm ? std::sqrt(difference / norm) : std::sqrt(difference);
+    const auto relative = std::isfinite(measured) ? measured : std::numeric_limits<double>::infinity();
     const auto threshold = tiny ? 1e-6 : 1e-4;
     max_relative_l2 = std::max(max_relative_l2, relative);
     if (relative > threshold && first_layer == INT32_MAX) first_layer = layer;

@@ -203,7 +203,7 @@ if provenance.is_file():
             stages.setdefault("real", {})[metric] = data["golden_provenance"][metric]
 stock = temporary / "real_stock.json"
 if stock.is_file():
-    data["stock"] = json.loads(stock.read_text())
+    data["stock"] = json.loads(stock.read_text(), parse_constant=lambda _value: None)
 pending = report.with_suffix(".json.tmp")
 pending.write_text(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
 pending.replace(report)
