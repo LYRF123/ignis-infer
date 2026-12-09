@@ -207,7 +207,6 @@ class ShardedFp8Rows(nn.Module):
         self.scale = scale
         self.dtype = dtype
         self.lut = fp8_lut("cpu")
-        self.device = device
         # Upstream Qwen4MoeTextPleEmbedding reads self.ngram_embedding.weight.device before lookup.
         self.register_buffer("weight", torch.empty(0, dtype=torch.float8_e4m3fn, device=device), persistent=False)
 
@@ -308,6 +307,9 @@ def load_checkpoint(directory, device="cpu", dtype=torch.float64):
     for name, buf in list(model.named_buffers()):
         parent, _, leaf = name.rpartition(".")
         owner = model.get_submodule(parent)
+        if isinstance(owner, ShardedFp8Rows) and leaf == "weight":
+            # The PLE device buffer is initialized by the wrapper.
+            continue
         if isinstance(owner, module.Qwen4MoeTextRotaryEmbedding):
             if leaf not in {"inv_freq", "original_inv_freq"}:
                 raise ValueError(f"Unexpected RoPE buffer {name}")

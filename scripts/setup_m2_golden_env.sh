@@ -25,8 +25,9 @@ else
 fi
 py="$venv/bin/python"
 "$py" -c 'import sys; assert sys.prefix != sys.base_prefix'
+torch_index=${IGNIS_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu124}
 if ! "$py" -c 'import torch; assert torch.__version__ == "2.6.0+cu124"' 2>/dev/null; then
-  "$py" -m pip install --require-virtualenv --index-url https://download.pytorch.org/whl/cu124 'torch==2.6.0+cu124'
+  "$py" -m pip install --require-virtualenv --extra-index-url "$torch_index" 'torch==2.6.0+cu124'
 fi
 # At this pinned revision, even the base package declares kernels. Install
 # the pinned source with dependency resolution disabled for that package only.
